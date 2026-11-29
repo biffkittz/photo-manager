@@ -14,6 +14,7 @@ import type {
   PeopleResponse,
   PhotoDetails,
   PhotoPage,
+  PhotoSummary,
   SessionResponse,
   TimelineMonth,
   UploadItemStatus,
@@ -60,6 +61,12 @@ export const api = {
   onThisDay: (date: string, offset: number, signal?: AbortSignal) =>
     apiFetch<OnThisDayYear[]>(
       `/api/photos/on-this-day?${new URLSearchParams({ date, offset: String(offset) }).toString()}`,
+      { signal },
+    ),
+  /** `count` (1 to 50) library photos picked at random by the server: a new pick on every call. */
+  randomPhotos: (count: number, signal?: AbortSignal) =>
+    apiFetch<PhotoSummary[]>(
+      `/api/photos/random?${new URLSearchParams({ count: String(count) }).toString()}`,
       { signal },
     ),
   photo: (id: string, signal?: AbortSignal) =>

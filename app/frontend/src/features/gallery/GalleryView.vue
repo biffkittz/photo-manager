@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Gallery container: search, the timeline (a year or month: ?year=&month=), "On this day", sort, density, infinite
- * scroll, multi-select (add to an album, ZIP download) and the nested viewer. Opened as /gallery?addTo=<album> from
+ * scroll, multi-select (add to an album, ZIP download), the nested viewer and a link to random photos. Opened as /gallery?addTo=<album> from
  * an album's "Add photos", it is that album's photo picker: the selection goes straight into the album.
  */
 import { computed, defineAsyncComponent, provide, ref, watch } from 'vue'
@@ -193,6 +193,12 @@ const emptyText = computed(() => {
         </template>
         <BaseButton :aria-pressed="density === 'compact'" @click="preferences.toggleDensity()"
           >Compact grid</BaseButton
+        >
+        <RouterLink
+          v-if="!pickingFor"
+          :to="{ name: 'random' }"
+          class="inline-flex items-center justify-center rounded-md border border-border bg-surface px-3 py-2 text-sm font-medium text-text hover:bg-surface-muted pointer-coarse:min-h-11"
+          >Random photos</RouterLink
         >
       </template>
     </PageHeader>

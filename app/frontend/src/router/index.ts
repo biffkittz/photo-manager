@@ -4,8 +4,8 @@ import { useAuthStore } from '@/stores/auth'
 
 /**
  * Routes are code-split (dynamic imports) so each view's code loads on first visit. The photo viewer is a
- * nested route under the gallery and under each album, which makes individual photos deep-linkable
- * (/gallery/photos/:id, /albums/:albumId/photos/:id).
+ * nested route under the gallery, random photos and each album, which makes individual photos deep-linkable
+ * (/gallery/photos/:id, /gallery/random/photos/:id, /albums/:albumId/photos/:id).
  * Guards here are for user experience only; every API call is authorized server-side.
  */
 export const router = createRouter({
@@ -41,6 +41,25 @@ export const router = createRouter({
             viewer: true,
             breadcrumb: [{ label: 'Gallery', to: { name: 'gallery' } }, { label: 'Photo' }],
           },
+        },
+      ],
+    },
+    {
+      // A random pick from the whole library, part of the gallery (its header link stays highlighted).
+      path: '/gallery/random',
+      name: 'random',
+      component: () => import('@/features/gallery/RandomPhotosView.vue'),
+      meta: {
+        title: 'Random photos',
+        breadcrumb: [{ label: 'Gallery', to: { name: 'gallery' } }, { label: 'Random photos' }],
+      },
+      children: [
+        {
+          path: 'photos/:id',
+          name: 'random-photo',
+          component: () => import('@/features/gallery/PhotoViewer.vue'),
+          props: true,
+          meta: { title: 'Photo', viewer: true },
         },
       ],
     },

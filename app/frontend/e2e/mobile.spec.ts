@@ -170,6 +170,7 @@ test('selected photos can be downloaded from a bar that stays at the bottom of t
 
 test('no page is wider than the phone screen', async ({ page }) => {
   await mockGallery(page)
+  await page.route(/\/api\/photos\/random\?/, (route) => route.fulfill({ json: photos }))
   await page.route('**/api/jobs/overview', (route) =>
     route.fulfill({
       json: {
@@ -227,6 +228,7 @@ test('no page is wider than the phone screen', async ({ page }) => {
     ['/gallery', (p) => p.getByRole('list', { name: 'Photos' })],
     // The year buttons scroll sideways inside their own row, never the page.
     ['/gallery?year=2019&month=7', (p) => p.getByRole('heading', { name: /^July 2019/ })],
+    ['/gallery/random', (p) => p.getByRole('list', { name: 'Random photos' })],
     ['/albums', (p) => p.getByRole('list', { name: 'Albums' })],
     ['/albums/a1', (p) => p.getByRole('list', { name: 'Photos in this album' })],
     ['/uploads', (p) => p.getByText('Choose photos')],

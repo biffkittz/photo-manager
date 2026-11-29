@@ -14,8 +14,8 @@ npm audit                        # must stay at 0 vulnerabilities (overrides in 
 
 ## Structure
 
-`src/features/<feature>` (auth incl. the invite page, gallery incl. timeline and "On this day", albums, uploads,
-jobs, people, errors) holds views and
+`src/features/<feature>` (auth incl. the invite page, gallery incl. timeline, "On this day" and random photos,
+albums, uploads, jobs, people, errors) holds views and
 feature components; `src/components` shared UI; `src/composables` reusable logic (`useX`); `src/stores` Pinia setup stores;
 `src/api` the typed fetch client and Vue Query hooks; `src/utils/zodSchema.ts` the VeeValidate/Zod adapter;
 `src/styles` Tailwind 4 theme tokens. Unit tests live in `__tests__` next to the code; E2E in `e2e/`.
@@ -32,13 +32,14 @@ feature components; `src/components` shared UI; `src/composables` reusable logic
   `X-CSRF-TOKEN` header; no inline scripts/styles in `index.html` and no `eval`-style code (CSP
   `script-src 'self'`; E2E fails on CSP violations); render model/user text with interpolation only.
 - Accessibility: semantic elements, labels for every control, visible focus, keyboard support for dialogs
-  and the viewer, `aria-live` for async status.
+  and the viewer, `aria-live` for async status. Show work in progress with BaseButton's `loading` (keeps focus,
+  ignores presses), never by disabling the button: a focused button that becomes disabled drops focus on the page.
 - Phones are first-class (`e2e/mobile.spec.ts`, 390px touch screen): no page may scroll sideways (wide tables
   get a card layout below `sm`); touch screens get 44px tap targets and 16px text in inputs (iOS zooms into
   smaller text) through `pointer-coarse:` (BaseButton does it); the photo viewer is full screen unless the screen
   is `roomy:` (custom variant in `src/styles/main.css`) and swipes between photos.
-- The photo viewer is one component for the gallery and albums: the page it opens over provides the list and routes
-  (`photoNavigationKey`). Multi-select goes through `useSelection` + `SelectionBar` ("Select all" stops at 500).
+- The photo viewer is one component for the gallery, random photos and albums: the page it opens over provides the
+  list and routes (`photoNavigationKey`). Multi-select goes through `useSelection` + `SelectionBar` ("Select all" stops at 500).
 - Dialogs may open from dialogs (`useFocusTrap` keeps a stack: only the innermost handles Tab and Escape).
 - The gallery's year/month live in the URL (`?year=&month=`, `src/utils/calendar.ts`); requests that group dates
   send `utcOffsetMinutes()` so the server uses the viewer's calendar.
@@ -51,4 +52,9 @@ feature components; `src/components` shared UI; `src/composables` reusable logic
   made outside `apiFetch` must call `notifyUnauthorized()` on 401, and on a CSRF rejection (`isCsrfProblem`) call
   `refreshCsrfToken()` and retry once, as `apiFetch` does.
 - Persisted preferences (`persist` store option) are untrusted input: list them in `pick` and add a `validate`.
+- Whenever the app loads a photo's details (edits, AI descriptions, renditions), its tile is updated in place in
+  every cached list (`updatePhotoTiles` in `usePhotos.ts`: gallery and album pages, "On this day", random picks), so
+  the tile behind the viewer is current without reloading the list; a new kind of photo list must be added there.
+  A random pick (`useRandomPhotosQuery`) changes only when the person asks: its keys live outside `photoKeys.all`,
+  so refreshing the library never replaces it.
 - `.npmrc` sets `ignore-scripts=true`: dependencies never run install scripts.

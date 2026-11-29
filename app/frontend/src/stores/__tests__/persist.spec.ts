@@ -68,6 +68,7 @@ describe('persist plugin', () => {
         density: 'comfortable',
         sort: 'taken',
         describeUploads: true,
+        randomCount: 20,
       }),
     )
   })
@@ -92,6 +93,18 @@ describe('persist plugin', () => {
     storage.setItem(key, JSON.stringify({ describeUploads: 'no' }))
     freshPinia()
     expect(usePreferencesStore().describeUploads).toBe(true)
+  })
+
+  it('remembers how many random photos to show, and only a whole number from 1 to 50', () => {
+    storage.setItem(key, JSON.stringify({ randomCount: 7 }))
+    freshPinia()
+    expect(usePreferencesStore().randomCount).toBe(7)
+
+    for (const invalid of [0, 51, 2.5, -3, '7', null]) {
+      storage.setItem(key, JSON.stringify({ randomCount: invalid }))
+      freshPinia()
+      expect(usePreferencesStore().randomCount).toBe(20)
+    }
   })
 
   it('drops unreadable stored data', () => {

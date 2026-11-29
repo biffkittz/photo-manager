@@ -25,6 +25,9 @@ public static class PhotoEndpoints
     // "On this day" shows a strip of earlier years; a few hundred photos from one date is already a lot of scrolling.
     private const int MaxOnThisDayPhotos = 200;
 
+    // "Random photos" shows one screenful or a few; the SPA offers the same range.
+    private const int MaxRandomPhotos = 50;
+
     // Renditions are small WebP files (a preview is well under 1 MB); anything larger is not ours.
     private const int MaxRenditionBytes = 8 * 1024 * 1024;
 
@@ -38,6 +41,7 @@ public static class PhotoEndpoints
         photos.MapGet("/", ListAsync);
         photos.MapGet("/timeline", TimelineAsync);
         photos.MapGet("/on-this-day", OnThisDayAsync);
+        photos.MapGet("/random", RandomAsync);
         photos.MapGet("/{id:guid}", GetAsync);
         photos.MapPatch("/{id:guid}", UpdateAsync);
         photos.MapGet("/{id:guid}/thumbnail", (Guid id, HttpContext http, PhotoDbContext db, IBlobStore blobs, PhotoCryptoService crypto, PhotoWorkflowClient workflows, TimeProvider time, CancellationToken ct) =>
@@ -185,6 +189,26 @@ public static class PhotoEndpoints
             .GroupBy(p => p.Year)
             .Select(g => new OnThisDayYear(g.Key, year - g.Key, [.. g.Select(p => p.Summary)]))
             .ToList());
+    }
+
+    /// <summary>
+    /// A random pick from the whole library: <paramref name="count"/> different photos (fewer if the library is smaller),
+    /// every library photo equally likely. Each request is a new pick (API responses are never cached). The database
+    /// sorts all library rows by a random key, a single scan like a search: quick at family-library sizes.
+    /// </summary>
+    private static async Task<IResult> RandomAsync(PhotoDbContext db, int? count, CancellationToken ct)
+    {
+        if (count is not { } size || size is < 1 or > MaxRandomPhotos)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["count"] = [$"Choose from 1 to {MaxRandomPhotos} photos."] });
+        }
+
+        var photos = await PhotoQueries.Library(db.Photos)
+            .OrderBy(_ => EF.Functions.Random())
+            .Take(size)
+            .Select(PhotoQueries.Summary)
+            .ToListAsync(ct);
+        return TypedResults.Ok(photos);
     }
 
     private static Dictionary<string, string[]>? ValidatePeriod(int? year, int? month)

@@ -125,7 +125,7 @@ the rendition is ready. A rendition that turns out to be missing, corrupted or e
 is regenerated the same way. Admins can backfill everything up front from the Actions page; that backfill also
 hides byte-identical copies of the same photo ([ADR 0010](adr/0010-duplicates.md)).
 
-### Albums, the timeline and "On this day"
+### Albums, the timeline, "On this day" and random photos
 
 Albums are rows in PostgreSQL (`albums`, `album_photos`) that only the web tier reads and writes; they hold photo
 ids, never bytes, and nothing in them is ever deleted (`deleted_at`, `removed_at`). Everyone signed in shares
@@ -133,6 +133,11 @@ them. The gallery's year and month buttons come from `GET /api/photos/timeline` 
 narrow `GET /api/photos` with `year`/`month`; "On this day" is `GET /api/photos/on-this-day`. All three group
 dates in the viewer's calendar, from the UTC offset the browser sends. Downloading an album is an ordinary
 prepared download whose photo ids the API takes from the album. See [ADR 0013](adr/0013-shared-albums-and-timeline.md).
+
+"Random photos" (`/gallery/random`) is `GET /api/photos/random?count=` (1 to 50). The database draws the pick
+(library photos ordered by `random()`), so every photo is equally likely and no photo appears twice in one pick. It
+reads every library row, like a search does, which is quick at family-library sizes. Every request is a new pick
+(API responses are `no-store`); the SPA keeps the pick on screen until Refresh is pressed and remembers the number.
 
 ### Downloading originals
 

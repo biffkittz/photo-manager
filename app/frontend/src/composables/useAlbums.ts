@@ -7,6 +7,7 @@ export const albumKeys = {
   all: ['albums'] as const,
   list: ['albums', 'list'] as const,
   detail: (id: string) => ['albums', 'detail', id] as const,
+  allPhotos: ['albums', 'photos'] as const,
   photos: (id: string) => ['albums', 'photos', id] as const,
 }
 

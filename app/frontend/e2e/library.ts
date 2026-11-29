@@ -1,5 +1,5 @@
 import type { Page, Request } from '@playwright/test'
-import { admin, mockSession, pixelPng } from './fixtures'
+import { admin, expect, mockSession, pixelPng } from './fixtures'
 
 export interface FakePhoto {
   id: string
@@ -32,6 +32,51 @@ export function photo(id: string, description: string, takenAt: string): FakePho
     renditionState: 'Ready',
     renditionVersion: 1,
   }
+}
+
+/** What the API says about one photo (the photo viewer's view of it). */
+function details(found: FakePhoto, descriptionState: 'Ready' | 'Pending' = 'Ready') {
+  return {
+    ...found,
+    originalFileName: found.fileName,
+    descriptionSource: 'Gemini',
+    descriptionState,
+    tags: [],
+    contentType: 'image/jpeg',
+    sizeBytes: 1234,
+    uploadedBy: 'octo',
+    status: 'Ready',
+    statusDetail: null,
+    encryptionFormat: 'V2',
+    source: 'Upload',
+  }
+}
+
+/**
+ * "Describe with AI" for one photo: the server first says it is working on it, then (at the viewer's next look)
+ * returns the photo with `changes`, as once Gemini has described it again. Register after `mockLibrary`.
+ */
+export async function mockDescribeAgain(page: Page, photo: FakePhoto, changes: Partial<FakePhoto>) {
+  let state: 'Ready' | 'Pending' | 'Described' = 'Ready'
+  await page.route(new RegExp(`/api/photos/${photo.id}/describe$`), (route) => {
+    state = 'Pending'
+    return route.fulfill({ status: 202 })
+  })
+  await page.route(new RegExp(`/api/photos/${photo.id}$`), (route) => {
+    const [pending, described] = [state === 'Pending', state === 'Described']
+    if (pending) state = 'Described'
+    return route.fulfill({
+      json: details(described ? { ...photo, ...changes } : photo, pending ? 'Pending' : 'Ready'),
+    })
+  })
+}
+
+/** Presses "Describe with AI" in the open photo viewer, waits for the new description, and closes the viewer. */
+export async function describeAgainInViewer(page: Page, description: string) {
+  await page.getByRole('button', { name: 'Describe with AI' }).click()
+  await expect(page.getByRole('dialog', { name: description })).toBeVisible({ timeout: 10_000 })
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toBeHidden()
 }
 
 /**
@@ -75,22 +120,7 @@ export async function mockLibrary(page: Page, photos: FakePhoto[], albums: FakeA
   )
   await page.route(/\/api\/photos\/p\d+$/, (route) => {
     const found = byId.get(new URL(route.request().url()).pathname.split('/').at(-1)!)!
-    return route.fulfill({
-      json: {
-        ...found,
-        originalFileName: found.fileName,
-        descriptionSource: 'Gemini',
-        descriptionState: 'Ready',
-        tags: [],
-        contentType: 'image/jpeg',
-        sizeBytes: 1234,
-        uploadedBy: 'octo',
-        status: 'Ready',
-        statusDetail: null,
-        encryptionFormat: 'V2',
-        source: 'Upload',
-      },
-    })
+    return route.fulfill({ json: details(found) })
   })
   await page.route(/\/api\/albums/, (route) => {
     const request = route.request()
