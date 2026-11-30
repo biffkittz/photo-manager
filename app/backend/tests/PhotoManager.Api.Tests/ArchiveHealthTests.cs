@@ -165,10 +165,10 @@ public sealed class ArchiveHealthTests(ApiFactory factory)
     }
 
     [Fact]
-    public async Task Workers_may_only_append_to_the_read_ledger_and_count_it()
+    public async Task Workers_may_only_append_to_the_ledgers_the_daily_limits_are_counted_from()
     {
-        // The ledger bounds how fast the archive is read back: workers add each read and count the last day's, and can
-        // neither change nor remove a read once recorded.
+        // The ledgers bound how fast the archive is read back and how many originals are decrypted for downloads:
+        // workers add to them and count the last day's, and can neither change nor remove a row once recorded.
         var worker = $"id-photo-test-worker-{Guid.NewGuid():N}";
         await using var owner = NpgsqlDataSource.Create(factory.OwnerConnectionString);
         await using (var create = owner.CreateCommand($"CREATE ROLE \"{worker}\" NOLOGIN"))
@@ -179,19 +179,23 @@ public sealed class ArchiveHealthTests(ApiFactory factory)
         var database = new NpgsqlConnectionStringBuilder(factory.OwnerConnectionString).Database!;
         await RoleProvisioner.ProvisionAsync(owner, owner, database, [new AppRole { Name = worker, ObjectId = Guid.NewGuid(), Kind = AppRoleKind.Worker }], Ct);
 
-        var granted = new List<string>();
-        foreach (var privilege in new[] { "SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE" })
+        foreach (var ledger in new[] { "archive_check_reads", "download_reservations" })
         {
-            await using var check = owner.CreateCommand("SELECT has_table_privilege(@role, 'archive_check_reads', @privilege)");
-            check.Parameters.AddWithValue("role", worker);
-            check.Parameters.AddWithValue("privilege", privilege);
-            if (await check.ExecuteScalarAsync(Ct) is true)
+            var granted = new List<string>();
+            foreach (var privilege in new[] { "SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE" })
             {
-                granted.Add(privilege);
+                await using var check = owner.CreateCommand("SELECT has_table_privilege(@role, @ledger, @privilege)");
+                check.Parameters.AddWithValue("role", worker);
+                check.Parameters.AddWithValue("ledger", ledger);
+                check.Parameters.AddWithValue("privilege", privilege);
+                if (await check.ExecuteScalarAsync(Ct) is true)
+                {
+                    granted.Add(privilege);
+                }
             }
-        }
 
-        Assert.Equal(["SELECT", "INSERT"], granted);
+            Assert.True(granted.SequenceEqual(["SELECT", "INSERT"]), $"{ledger}: {string.Join(", ", granted)}");
+        }
     }
 
     [Fact]

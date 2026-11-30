@@ -85,7 +85,9 @@ never read or print it).
   counts reads, not photos: `CheckArchivedPhoto` records every attempt in `archive_check_reads` (append-only for
   workers, no web access) and refuses reads beyond it itself. Limits on what workers do for the web tier belong in
   the activity that does it, counted from worker-only data: workflow input is not trusted, because anyone who can
-  start workflows (the web tier included) can forge it.
+  start workflows (the web tier included) can forge it, and neither are rows the web tier inserts (it has table-wide
+  INSERT on `photos` and `prepared_downloads`, so it can fill in "worker" columns too). The download limit is counted
+  from `download_reservations` the same way.
 - The web tier's database role may update only `RoleProvisioner.WebEditablePhotoColumns` on `photos`; where a photo
   is archived, its encryption, hash and owner are written by workers only. Workers decrypt an archive object only
   if `ArchiveObjectKeys.BelongsTo` the photo, and ingest activities verify staged content against the inspected

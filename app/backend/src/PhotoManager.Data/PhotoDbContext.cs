@@ -40,6 +40,9 @@ public sealed class PhotoDbContext(DbContextOptions<PhotoDbContext> options, Tim
     /// <summary>Gets every read of an original by the archive health check (its daily limit is counted from these).</summary>
     public DbSet<ArchiveCheckRead> ArchiveCheckReads => Set<ArchiveCheckRead>();
 
+    /// <summary>Gets the photos set aside from the daily download limit, one row per preparation attempt.</summary>
+    public DbSet<DownloadReservation> DownloadReservations => Set<DownloadReservation>();
+
     /// <inheritdoc />
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {

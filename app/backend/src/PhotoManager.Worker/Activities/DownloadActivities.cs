@@ -27,6 +27,10 @@ public sealed class DownloadActivities(
     TimeProvider time,
     ILogger<DownloadActivities> logger)
 {
+    // Serializes reservations from the daily download limit across all workers (any constant no other code in this
+    // database locks on).
+    private const long DownloadLedgerLock = 0x0001_0001;
+
     // Well inside the activity's 2-minute heartbeat timeout; the SDK throttles what it actually sends.
     private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(20);
 
@@ -42,7 +46,10 @@ public sealed class DownloadActivities(
         {
             var download = await db.Downloads.SingleOrDefaultAsync(d => d.Id == downloadId, ct)
                 ?? throw ActivityErrors.Permanent(ActivityErrors.NotFound, "The download request does not exist.");
-            if (download.Status == DownloadStatus.Ready)
+            // Prepared once: a record a worker prepared (prepared_at, which only workers write) is never prepared again,
+            // whatever its status says now. The web tier can set the status back to Pending, and must not be able to
+            // have the same originals read again and again.
+            if (download.PreparedAt is not null || download.Status == DownloadStatus.Ready)
             {
                 return;
             }
@@ -65,7 +72,7 @@ public sealed class DownloadActivities(
 
             var maxBytes = options.Value.MaxDownloadBytes;
             EnsureEstimatedSizeWithinLimit(photos.Select(p => p.SizeBytes ?? p.ArchiveSizeBytes ?? 0L), maxBytes);
-            await EnsureWithinDailyLimitAsync(download, photos.Count, ct);
+            await ReserveDailyQuotaAsync(download, photos.Count, ct);
 
             var blobName = BlobNames.Download(download.Id);
 
@@ -147,18 +154,22 @@ public sealed class DownloadActivities(
     }
 
     /// <summary>
-    /// Enforces <see cref="WorkerOptions.MaxDownloadPhotosPerDay"/> across all users. It counts what the workers
-    /// actually prepared (<see cref="PreparedDownload.PreparedAt"/> is written by workers only; the web tier's
-    /// database role cannot change it), so not even a compromised web tier can raise the rate at which originals
-    /// are decrypted for it. Concurrent downloads may overshoot the limit by at most one download each.
+    /// Enforces <see cref="WorkerOptions.MaxDownloadPhotosPerDay"/> across all users (docs/adr/0001-split-keys.md): sets
+    /// <paramref name="photoCount"/> photos aside in a ledger only workers write, before any original is read, or refuses
+    /// the download. Every attempt counts, since a retry decrypts the originals again, and so does one that fails
+    /// afterwards, since part of the download may already have been written. Nothing the web tier writes is counted (it
+    /// creates the download records, with any values it likes), and reservations are taken one at a time across all
+    /// workers, so concurrent downloads cannot overshoot the limit. Not even a compromised web tier can raise the rate
+    /// at which originals are decrypted for it.
     /// </summary>
-    private async Task EnsureWithinDailyLimitAsync(PreparedDownload download, int photoCount, CancellationToken cancellationToken)
+    private async Task ReserveDailyQuotaAsync(PreparedDownload download, int photoCount, CancellationToken cancellationToken)
     {
         var limit = options.Value.MaxDownloadPhotosPerDay;
-        var since = time.GetUtcNow().AddDays(-1);
-        var preparedLastDay = await db.Downloads.AsNoTracking()
-            .Where(d => d.PreparedAt != null && d.PreparedAt > since)
-            .SumAsync(d => d.PhotoIds.Count - d.SkippedCount, cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({DownloadLedgerLock})", cancellationToken);
+        var now = time.GetUtcNow();
+        var since = now.AddDays(-1);
+        var preparedLastDay = await db.DownloadReservations.Where(r => r.ReservedAt > since).SumAsync(r => r.Photos, cancellationToken);
         if (preparedLastDay + photoCount > limit)
         {
             logger.LogWarning(
@@ -172,6 +183,10 @@ public sealed class DownloadActivities(
                 ActivityErrors.LimitReached,
                 string.Create(CultureInfo.InvariantCulture, $"The daily download limit of {limit:N0} photos (shared by everyone) has been reached. Try again tomorrow, or select fewer photos."));
         }
+
+        db.DownloadReservations.Add(new DownloadReservation { Id = Guid.CreateVersion7(), DownloadId = download.Id, Photos = photoCount, ReservedAt = now });
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>Marks a download as failed with a user-safe message.</summary>

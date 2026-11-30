@@ -35,8 +35,13 @@ What it does **not** protect: downloads are a feature, so a compromised web tier
 originals, as any signed-in family member can. Bounding that is the workers' job, not the web tier's:
 
 - **Daily cap.** Workers prepare at most `Worker:MaxDownloadPhotosPerDay` photos (default 2,000) in any 24 hours,
-  across all users, counted from a column only workers write (`prepared_downloads.prepared_at`). Every prepared
-  download is logged by the worker itself.
+  across all users. Before reading any original, a worker sets the download's photos aside in `download_reservations`,
+  a ledger only workers can write (append-only) and the web tier cannot even read, or refuses the download.
+  Reservations are taken one at a time under a database lock, and every attempt counts, including retries and
+  attempts that then fail (part of the download may already have been written). The cap is never counted from
+  `prepared_downloads`: the web tier creates those rows and can fill in any column, which once let a single forged
+  row disable the cap (2026-11-30). A download a worker prepared is never prepared again, whatever status the web
+  tier sets. Every prepared download is logged by the worker itself.
 - **Only real archive photos.** A worker decrypts an archive object only if its key belongs to that photo (a v2
   key carries the photo's id; a legacy key must be a `protect.ps1` file). The web tier's database role cannot
   change where a photo is archived, how it is encrypted, its content hash or its owner (column-level grants in

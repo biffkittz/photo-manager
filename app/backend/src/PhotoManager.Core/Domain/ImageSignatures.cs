@@ -45,4 +45,30 @@ public static class ImageSignatures
 
         return null;
     }
+
+    /// <summary>
+    /// Whether a file starts like a common photo or video, a wider set than uploads accept: the types
+    /// <see cref="Detect"/> knows, TIFF (and the camera raw formats built on it), BMP, and ISO media (HEIC, AVIF, MP4,
+    /// MOV). Used to tell a legacy archive file that decrypted to random bytes (encrypted with another password; its
+    /// padding happened to check out, as it does about once in 256 files) from a real photo, without calling a photo
+    /// in an unexpected format damaged.
+    /// </summary>
+    /// <param name="prefix">At least <see cref="RequiredPrefixLength"/> leading bytes (fewer bytes never match).</param>
+    /// <returns>True when the bytes start like a photo or video.</returns>
+    public static bool LooksLikePhotoOrVideo(ReadOnlySpan<byte> prefix)
+    {
+        if (prefix.Length < RequiredPrefixLength)
+        {
+            return false;
+        }
+
+        if (Detect(prefix) is not null || prefix[..4].SequenceEqual("II*\0"u8) || prefix[..4].SequenceEqual("MM\0*"u8) || prefix[..2].SequenceEqual("BM"u8))
+        {
+            return true;
+        }
+
+        // ISO base media (HEIC, AVIF, MP4) and QuickTime: a box size, then the type of the first box.
+        var box = prefix.Slice(4, 4);
+        return box.SequenceEqual("ftyp"u8) || box.SequenceEqual("moov"u8) || box.SequenceEqual("mdat"u8) || box.SequenceEqual("wide"u8) || box.SequenceEqual("free"u8);
+    }
 }

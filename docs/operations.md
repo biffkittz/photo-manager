@@ -92,7 +92,7 @@ original of photo ... is Missing|Unreadable|Changed`).
 | Result | Meaning | What to do |
 |---|---|---|
 | Missing | The object is not in the bucket | Restore it from the bucket's version history (Wasabi console: show versions, restore the latest version that is not a delete marker), or re-upload the photo. A re-index also marks the photo `Missing` |
-| Unreadable | The object no longer decrypts: damaged, truncated, or encrypted with a password the workers do not have | If many photos are unreadable at once, check the worker's archive password (`Crypto--ArchivePassword` in the worker Key Vault) before touching the bucket. Otherwise restore an earlier version of the object |
+| Unreadable | The object no longer decrypts: damaged, truncated, or encrypted with a password the workers do not have (a legacy photo may then decrypt to random bytes, which do not start like a photo: worker warning `decrypts to something that is not a photo`) | If many photos are unreadable at once, check the worker's archive password (`Crypto--ArchivePassword` in the worker Key Vault) before touching the bucket. Otherwise restore an earlier version of the object |
 | Changed | The object decrypts, but its content is not the photo that was archived. For a v2 file, it is another photo's file (or not sealed to this one), and downloads and thumbnails of the photo refuse it | Restore an earlier version. A legacy file you replaced on purpose with different content (for example re-uploaded by `protect.ps1`) can be kept instead: **Keep the new file** next to it on the Actions page. A worker then records its content as what the photo must be, and the next **Generate missing thumbnails** remakes its thumbnails. A re-upload of the same photo needs nothing: its content is unchanged. Do not keep a file you did not replace yourself |
 
 A check that cannot read six photos in a row stops and shows as failed on the Actions page (*Archive check
@@ -154,7 +154,15 @@ archive files with identical content, one photo is ready and the other is `Dupli
 
 The workers prepare at most **2,000 photos per 24 hours for everyone together** (`Worker:MaxDownloadPhotosPerDay`);
 beyond that a download fails with a message saying so. This bounds how fast originals can leave the archive,
-even through a compromised web tier ([ADR 0001](adr/0001-split-keys.md)). Each prepared download is logged by
+even through a compromised web tier ([ADR 0001](adr/0001-split-keys.md)). A worker sets a download's photos aside
+in `download_reservations` before reading any of them; every attempt counts, including a retry and a download that
+then fails. To see how much of today's limit is used (break-glass database access, below):
+
+```sql
+SELECT coalesce(sum(photos), 0) FROM download_reservations WHERE reserved_at > now() - interval '1 day';
+```
+
+ Each prepared download is logged by
 the worker (`Prepared download ... for GitHub user ...`) and every refusal as a warning; both are in Application
 Insights traces. To allow a large one-off export, raise the setting on the worker app temporarily:
 

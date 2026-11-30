@@ -210,14 +210,18 @@ public sealed class ArchiveCheckActivities(
         await ReserveReadAsync(photo.Id, cancellationToken);
         string found;
         string? sealedSha256;
+        var head = new byte[ImageSignatures.RequiredPrefixLength];
+        bool plausible;
         try
         {
             var plaintext = await loader.OpenArchivedAsync(photo, cancellationToken);
             await using (plaintext)
             {
                 sealedSha256 = (plaintext as V2DecryptStream)?.Metadata?.Sha256;
-                found = await HashAsync(plaintext, context, cancellationToken);
+                found = await HashAsync(plaintext, head, context, cancellationToken);
             }
+
+            plausible = photo.EncryptionFormat != EncryptionFormat.LegacyV1 || LooksLikeItsName(photo.ArchiveKey!, head);
         }
         catch (StorageObjectNotFoundException)
         {
@@ -236,10 +240,34 @@ public sealed class ArchiveCheckActivities(
             logger.LogWarning("Archive check: the original of photo {PhotoId} could not be decrypted ({Error})", photo.Id, ex.GetType().Name);
             return (ArchiveCheckResult.Unreadable, null);
         }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(head);
+        }
+
+        if (!plausible)
+        {
+            logger.LogWarning("Archive check: the original of photo {PhotoId} decrypts to something that is not a photo (encrypted with another password, or damaged)", photo.Id);
+            return (ArchiveCheckResult.Unreadable, null);
+        }
 
         var intact = Matches(expected, found) && Matches(sealedSha256, found);
         return (intact ? ArchiveCheckResult.Intact : ArchiveCheckResult.Changed, found);
     }
+
+    /// <summary>
+    /// Whether a decrypted legacy file starts like what its name says it is. Legacy files are not authenticated: a
+    /// wrong password (or damage) shows only in the padding of the last block, which random bytes pass about once in
+    /// 256 files, and the file would then be held to its random content from that first check on. A file named as an
+    /// image must therefore also start like a photo or video (any common format, so a photo in an unexpected format is
+    /// never called damaged); other files are taken as they are.
+    /// </summary>
+    /// <param name="archiveKey">The legacy key, which keeps the original file name.</param>
+    /// <param name="head">The first bytes of the decrypted file.</param>
+    /// <returns>Whether the content is plausible.</returns>
+    internal static bool LooksLikeItsName(string archiveKey, ReadOnlySpan<byte> head) =>
+        ArchiveObjectKeys.GuessContentType(ArchiveObjectKeys.LegacyFileName(archiveKey)) == "application/octet-stream"
+        || ImageSignatures.LooksLikePhotoOrVideo(head);
 
     private static bool Matches(string? expected, string found) => expected is null || string.Equals(expected, found, StringComparison.Ordinal);
 
@@ -277,7 +305,8 @@ public sealed class ArchiveCheckActivities(
     }
 
     // Hashes the plaintext as it streams past: nothing is buffered beyond one chunk, which is zeroed afterwards.
-    private static async Task<string> HashAsync(Stream plaintext, ActivityExecutionContext context, CancellationToken cancellationToken)
+    // Also keeps the first bytes in head (the caller zeroes it).
+    private static async Task<string> HashAsync(Stream plaintext, byte[] head, ActivityExecutionContext context, CancellationToken cancellationToken)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var chunk = ArrayPool<byte>.Shared.Rent(BufferSize);
@@ -288,6 +317,12 @@ public sealed class ArchiveCheckActivities(
             int read;
             while ((read = await plaintext.ReadAsync(chunk.AsMemory(0, BufferSize), cancellationToken)) > 0)
             {
+                if (total < head.Length)
+                {
+                    var take = (int)Math.Min(read, head.Length - total);
+                    chunk.AsSpan(0, take).CopyTo(head.AsSpan((int)total));
+                }
+
                 hash.AppendData(chunk, 0, read);
                 total += read;
                 if (total >= nextHeartbeat)

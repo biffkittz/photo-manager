@@ -229,6 +229,39 @@ namespace PhotoManager.Data.Migrations
                     b.ToTable("audit_events", (string)null);
                 });
 
+            modelBuilder.Entity("PhotoManager.Data.Entities.DownloadReservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DownloadId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("download_id");
+
+                    b.Property<int>("Photos")
+                        .HasColumnType("integer")
+                        .HasColumnName("photos");
+
+                    b.Property<DateTimeOffset>("ReservedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reserved_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_download_reservations");
+
+                    b.HasIndex("DownloadId")
+                        .HasDatabaseName("ix_download_reservations_download_id");
+
+                    b.HasIndex("ReservedAt")
+                        .HasDatabaseName("ix_download_reservations_reserved_at");
+
+                    b.ToTable("download_reservations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_download_reservations_photos", "photos > 0");
+                        });
+                });
+
             modelBuilder.Entity("PhotoManager.Data.Entities.FamilyMember", b =>
                 {
                     b.Property<long>("Id")
@@ -769,6 +802,16 @@ namespace PhotoManager.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_archive_check_reads_photos_photo_id");
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.DownloadReservation", b =>
+                {
+                    b.HasOne("PhotoManager.Data.Entities.PreparedDownload", null)
+                        .WithMany()
+                        .HasForeignKey("DownloadId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_download_reservations_downloads_download_id");
                 });
 
             modelBuilder.Entity("PhotoManager.Data.Entities.Album", b =>

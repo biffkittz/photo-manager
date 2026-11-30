@@ -58,6 +58,19 @@ public sealed class DomainHelperTests
     }
 
     [Theory]
+    [InlineData(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1 }, true)] // JPEG
+    [InlineData(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D }, true)] // PNG
+    [InlineData(new byte[] { 0x49, 0x49, 0x2A, 0, 8, 0, 0, 0, 0, 0, 0, 0 }, true)] // TIFF, little-endian (also DNG, NEF)
+    [InlineData(new byte[] { 0x4D, 0x4D, 0, 0x2A, 0, 0, 0, 8, 0, 0, 0, 0 }, true)] // TIFF, big-endian
+    [InlineData(new byte[] { 0x42, 0x4D, 0x36, 0, 0, 0, 0, 0, 0, 0, 0x36, 0 }, true)] // BMP
+    [InlineData(new byte[] { 0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63 }, true)] // "ftypheic": an iPhone photo
+    [InlineData(new byte[] { 0, 0, 0, 0x14, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74, 0x20, 0x20 }, true)] // "ftypqt  ": a QuickTime movie
+    [InlineData(new byte[] { 0x5C, 0x91, 0x07, 0xE3, 0x2A, 0xB0, 0x4F, 0x19, 0xC6, 0x73, 0x0E, 0xA8 }, false)] // random bytes
+    [InlineData(new byte[] { 0xFF, 0xD8, 0xFF }, false)] // too short to tell
+    public void Tells_photos_and_videos_in_many_formats_from_random_bytes(byte[] prefix, bool expected) =>
+        Assert.Equal(expected, ImageSignatures.LooksLikePhotoOrVideo(prefix));
+
+    [Theory]
     [InlineData(@"C:\Users\me\Pictures\IMG 1.jpg", "IMG 1.jpg")]
     [InlineData("../../etc/passwd", "passwd")]
     [InlineData("photo\u202Egpj.exe", "photogpj.exe")]

@@ -43,15 +43,19 @@ Committed since: family members invited from the People page who sign in with Go
 table with negative user ids; admins stay GitHub-only in Terraform; Google OAuth client setup in
 docs/operations.md, "Inviting family members"), the phone layout fixes, and shared albums, the year/month timeline
 and "On this day" (docs/adr/0013; migration `AddAlbums`), and photos named after their AI description
-(docs/adr/0014; column `photos.file_name`, migration `AddPhotoFileName`), and random photos. Not committed yet:
-the archive health check (docs/adr/0015; tables `archive_checks` and `archive_check_reads`, migrations
+(docs/adr/0014; column `photos.file_name`, migration `AddPhotoFileName`), random photos, and the archive health
+check (750ddcd; docs/adr/0015; tables `archive_checks` and `archive_check_reads`, migrations
 `AddArchiveChecks`, `AddArchiveCheckReads` and `AddArchiveCheckExpectations`, Temporal Schedule
 `nightly-archive-check` (starts `NightlyArchiveCheck`, which starts the check as `check-archive`, so nightly and manual
 checks never overlap), workflow `KeepArchiveFile`; every original read back and verified every 90 days, problems on
 the Actions page and in an admin banner; reads capped per day by the worker's read activity from an append-only
 ledger; v2 files verified against their sealed photo id and hash; replaced legacy files reported until restored or
-kept by an admin).
-Tests: backend 277 (Core 115, Worker 65, Api 79 running as the least-privileged web database role, Integration 18),
+kept by an admin). Not committed yet: a security fix to the deployed download limit (it was counted from
+`prepared_downloads`, which the web tier can forge; now from the worker-only ledger `download_reservations`, migration
+`AddDownloadReservations`, which carries over the last 24 hours), and legacy archive files named as images must
+decrypt to something that starts like a photo or video (a wrong password passes the legacy padding check about once
+in 256 files; that made an integration test fail in CI).
+Tests: backend 295 (Core 124, Worker 69, Api 80 running as the least-privileged web database role, Integration 22),
 frontend lint/format/types + 72 unit + 36 E2E (5 on a phone-sized touch screen). Terraform state uses the owner's existing account
 (`rg-terraform-state`/`demonstration`/`terraform`; CI limited to `photo.terraform.tfstate` by custom roles + ABAC;
 docs/adr/0009). Images go to the owner's existing registry `crloginappdemo7fyguj` (`rg-loginapp-demo`, shared with

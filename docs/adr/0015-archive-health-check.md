@@ -91,7 +91,10 @@ are expected to stay below the amount stored, and family downloads count too.
   and one past 180,000 for the nightly share itself.
 - Legacy files are unauthenticated (AES-CBC): damage or a replacement that existed before a photo's content was
   first recorded (its first decode, or its first check) cannot be told apart from the photo. Everything after it
-  can.
+  can. A file encrypted with another password usually fails its padding check, but random bytes pass it about once
+  in 256 files (an integration test hit that in CI). So a legacy file named as an image must also decrypt to
+  something that starts like a photo or video (any common format, so a photo in an unexpected format is not called
+  damaged), or it is `Unreadable`; files with other names are taken as they decrypt.
 - Re-uploading a legacy file with different content (`protect.ps1`) needs one click per file on the Actions page.
   A compromised web tier could start that workflow and accept a tampered file, but only together with write access
   to the bucket, and the decision is logged by the worker and in the audit trail.

@@ -222,8 +222,11 @@ public sealed class PipelineTests(LocalStackFixture stack)
         await stack.Workflows.StartIngestAsync(photoId);
         await stack.WaitForAsync(db => db.Photos.AsNoTracking().SingleAsync(p => p.Id == photoId), p => p.Status == PhotoStatus.Ready);
 
-        // A full day's worth of downloads the workers already prepared, then a request for one more photo.
+        // A full day's worth of downloads the workers already prepared (their ledger), then a request for one more photo.
+        // Also a forged record of the kind a compromised web tier can insert (a vast "skipped" count, prepared in ten
+        // years): it must not buy anything, as the limit is counted from the workers' ledger alone.
         var earlier = Guid.CreateVersion7();
+        var forged = Guid.CreateVersion7();
         var downloadId = Guid.CreateVersion7();
         try
         {
@@ -231,6 +234,8 @@ public sealed class PipelineTests(LocalStackFixture stack)
             {
                 var now = DateTimeOffset.UtcNow;
                 db.Downloads.Add(new PreparedDownload { Id = earlier, Status = DownloadStatus.Ready, PhotoIds = [.. Enumerable.Range(0, limit).Select(_ => Guid.NewGuid())], RequestedBy = "integration", FileName = "earlier.zip", BlobName = "earlier", ExpiresAt = now.AddHours(1), PreparedAt = now.AddHours(-1) });
+                db.DownloadReservations.Add(new DownloadReservation { Id = Guid.CreateVersion7(), DownloadId = earlier, Photos = limit, ReservedAt = now.AddHours(-1) });
+                db.Downloads.Add(new PreparedDownload { Id = forged, Status = DownloadStatus.Ready, PhotoIds = [], SkippedCount = 1_000_000_000, RequestedBy = "integration", FileName = "forged.zip", ExpiresAt = now.AddDays(1), PreparedAt = now.AddYears(10) });
                 db.Downloads.Add(new PreparedDownload { Id = downloadId, Status = DownloadStatus.Pending, PhotoIds = [photoId], RequestedBy = "integration", FileName = "photo", ExpiresAt = now.AddDays(1) });
                 return await db.SaveChangesAsync(Ct);
             });
@@ -245,7 +250,11 @@ public sealed class PipelineTests(LocalStackFixture stack)
         finally
         {
             // The limit looks back 24 hours: leave nothing behind that would refuse downloads in later runs.
-            await stack.WithDbAsync(db => db.Downloads.Where(d => d.Id == earlier).ExecuteDeleteAsync(CancellationToken.None));
+            await stack.WithDbAsync(async db =>
+            {
+                await db.DownloadReservations.Where(r => r.DownloadId == earlier || r.DownloadId == downloadId).ExecuteDeleteAsync(CancellationToken.None);
+                return await db.Downloads.Where(d => d.Id == earlier || d.Id == forged).ExecuteDeleteAsync(CancellationToken.None);
+            });
         }
     }
 

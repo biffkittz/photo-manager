@@ -104,7 +104,7 @@ public sealed class ArchiveCheckTests(LocalStackFixture stack)
         Assert.SkipUnless(LocalStackFixture.Enabled, SkipReason);
 
         // A legacy photo whose content was recorded (as the thumbnail backfill does) but which no check has read yet.
-        var original = RandomNumberGenerator.GetBytes(90_000);
+        var original = JpegLike(90_000);
         var key = $"2024-05-01/archive_check_{Guid.NewGuid():N}.jpg.encrypted";
         var id = Guid.CreateVersion7();
         var uploaded = await UploadAsync(key, await EncryptLegacyAsync(original, stack.ArchivePassword));
@@ -113,7 +113,7 @@ public sealed class ArchiveCheckTests(LocalStackFixture stack)
         {
             // Someone with write access to the bucket replaces it (legacy files are unauthenticated), and the nightly
             // re-index sees the new file before any check does: it clears the photo's recorded hash.
-            var replacement = RandomNumberGenerator.GetBytes(90_000);
+            var replacement = JpegLike(90_000);
             await UploadAsync(key, await EncryptLegacyAsync(replacement, stack.ArchivePassword));
             await ReindexAsync();
             Assert.Null((await PhotoAsync(id)).Sha256);
@@ -181,12 +181,38 @@ public sealed class ArchiveCheckTests(LocalStackFixture stack)
     }
 
     [Fact]
+    public async Task A_legacy_photo_that_decrypts_to_random_bytes_is_unreadable()
+    {
+        Assert.SkipUnless(LocalStackFixture.Enabled, SkipReason);
+
+        // What a file encrypted with another password gives about once in 256 files, when its padding happens to check
+        // out: no error, just random bytes. Named as a photo, it must start like one, or it would pass as intact and be
+        // held to its random content from then on.
+        var random = RandomNumberGenerator.GetBytes(10_000);
+        random.AsSpan(0, 12).Clear(); // no photo or video format starts with twelve zero bytes
+        var photo = await AddLegacyAsync($"2024-05-01/archive_check_{Guid.NewGuid():N}.jpg.encrypted", random);
+        var notes = await AddLegacyAsync($"2024-05-01/archive_check_{Guid.NewGuid():N}.txt.encrypted", random);
+        try
+        {
+            Assert.Equal(ArchiveCheckResult.Unreadable, await CheckAsync(photo));
+            Assert.Null((await CheckOfAsync(photo)).Sha256); // never what the photo must contain
+
+            // A file not named as an image is taken as it decrypts, as before.
+            Assert.Equal(ArchiveCheckResult.Intact, await CheckAsync(notes));
+        }
+        finally
+        {
+            await RetireAsync(photo, notes);
+        }
+    }
+
+    [Fact]
     public async Task A_legacy_original_encrypted_with_another_password_is_unreadable()
     {
         Assert.SkipUnless(LocalStackFixture.Enabled, SkipReason);
         var key = $"2024-05-01/archive_check_{Guid.NewGuid():N}.jpg.encrypted";
         var id = Guid.CreateVersion7();
-        var uploaded = await UploadAsync(key, await EncryptLegacyAsync(RandomNumberGenerator.GetBytes(10_000), "not-the-archive-password"));
+        var uploaded = await UploadAsync(key, await EncryptLegacyAsync(JpegLike(10_000), "not-the-archive-password"));
         await AddPhotoAsync(id, EncryptionFormat.LegacyV1, key, uploaded.ETag, sha256: null);
         try
         {
@@ -422,6 +448,23 @@ public sealed class ArchiveCheckTests(LocalStackFixture stack)
         var uploaded = await UploadAsync(key, encrypted);
         var photo = await AddPhotoAsync(id, EncryptionFormat.V2, key, uploaded.ETag, sha256, uploaded.Size);
         return (photo, encrypted);
+    }
+
+    // Legacy files named as images must start like one: random content with a JPEG's first bytes.
+    private static byte[] JpegLike(int length)
+    {
+        var content = RandomNumberGenerator.GetBytes(length);
+        ((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF, 0xE0]).CopyTo(content);
+        return content;
+    }
+
+    // A legacy photo encrypted with the archive password, whose content was never recorded.
+    private async Task<Guid> AddLegacyAsync(string key, byte[] content)
+    {
+        var id = Guid.CreateVersion7();
+        var uploaded = await UploadAsync(key, await EncryptLegacyAsync(content, stack.ArchivePassword));
+        await AddPhotoAsync(id, EncryptionFormat.LegacyV1, key, uploaded.ETag, sha256: null, uploaded.Size);
+        return id;
     }
 
     private static async Task<byte[]> EncryptLegacyAsync(byte[] content, string password)

@@ -62,8 +62,9 @@ public sealed class WorkerOptions
 
     /// <summary>
     /// Gets or sets the most photos the workers prepare for download in any 24 hours, across all users. Enforced
-    /// here rather than in the API: it bounds how fast even a compromised web tier could have the archive
-    /// decrypted for it (docs/adr/0001-split-keys.md).
+    /// here rather than in the API, and counted from a ledger only workers write (every preparation attempt, before
+    /// it reads anything): it bounds how fast even a compromised web tier could have the archive decrypted for it
+    /// (docs/adr/0001-split-keys.md).
     /// </summary>
     public int MaxDownloadPhotosPerDay { get; set; } = 2000;
 
