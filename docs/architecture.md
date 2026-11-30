@@ -192,7 +192,7 @@ status, and the plaintext is only hashed, never stored.
 | Batch fan-out, avoid a child workflow per item | Backfill processes 25 ids per run with parallelism 5; the archive check 25 with parallelism 2 |
 | API keys per service, scoped to the namespace | Terraform creates namespace-scoped service accounts `photo-prod-web` / `photo-prod-worker` |
 | Instrument SDK metrics | Temporal runtime metrics exported via OpenTelemetry to Application Insights |
-| Graceful shutdown | `GracefulShutdownTimeout` 25 s < Container Apps termination grace 60 s |
+| Graceful shutdown | The four workers drain at once (`HostOptions.ServicesStopConcurrently`), each for `Worker:GracefulShutdownTimeout` (25 s), within the host's `Worker:ShutdownTimeout` (45 s) < Container Apps termination grace 60 s |
 
 Worker Versioning is not used in v1: workflows are short-lived or continue-as-new frequently, and the single
 worker revision is replaced on deploy. Incompatible workflow changes must use `Workflow.Patched`

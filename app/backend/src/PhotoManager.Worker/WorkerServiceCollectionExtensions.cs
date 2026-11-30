@@ -29,6 +29,7 @@ public static class WorkerServiceCollectionExtensions
             .Validate(o => o.MaxPhotosPerDownload > 0, "Worker:MaxPhotosPerDownload must be positive.")
             .Validate(o => o.MaxDownloadBytes > 0, "Worker:MaxDownloadBytes must be positive.")
             .Validate(o => o.MaxDownloadPhotosPerDay > 0, "Worker:MaxDownloadPhotosPerDay must be positive.")
+            .Validate(o => o.GracefulShutdownTimeout > TimeSpan.Zero && o.ShutdownTimeout > o.GracefulShutdownTimeout, "Worker:ShutdownTimeout must be longer than Worker:GracefulShutdownTimeout, which must be positive.")
             .Validate(o => o.MaxArchiveCheckReadsPerDay > 0, "Worker:MaxArchiveCheckReadsPerDay must be positive.")
             .ValidateOnStart();
         services.AddOptions<ArchiveStorageOptions>().BindConfiguration(ArchiveStorageOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
@@ -59,6 +60,15 @@ public static class WorkerServiceCollectionExtensions
         }
 
         AddWorkers(services, configuration.GetSection(WorkerOptions.SectionName).Get<WorkerOptions>() ?? new WorkerOptions());
+
+        // Stop every hosted service at once. By default the host stops them one after another within 30 s: the first
+        // Temporal worker's drain used up the time of the other three, which kept polling for new work meanwhile, and
+        // whatever they were running was abandoned when the time ran out (and retried only after its timeout).
+        services.AddOptions<HostOptions>().Configure<IOptions<WorkerOptions>>((host, worker) =>
+        {
+            host.ServicesStopConcurrently = true;
+            host.ShutdownTimeout = worker.Value.ShutdownTimeout;
+        });
         services.AddHostedService<NightlyReindexScheduler>();
         services.AddHostedService<NightlyArchiveCheckScheduler>();
         return services;

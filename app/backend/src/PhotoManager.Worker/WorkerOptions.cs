@@ -27,8 +27,19 @@ public sealed class WorkerOptions
     /// </summary>
     public double AiActivitiesPerSecond { get; set; } = 1.0;
 
-    /// <summary>Gets or sets how long in-flight activities may finish when the container stops (keep below the ACA termination grace period).</summary>
+    /// <summary>
+    /// Gets or sets how long in-flight activities may finish when the container stops, before they are cancelled. All
+    /// four Temporal workers drain at the same time, each for this long (keep below <see cref="ShutdownTimeout"/>).
+    /// </summary>
     public TimeSpan GracefulShutdownTimeout { get; set; } = TimeSpan.FromSeconds(25);
+
+    /// <summary>
+    /// Gets or sets how long the whole worker host may take to stop: the workers drain concurrently for
+    /// <see cref="GracefulShutdownTimeout"/>, then activities still running are cancelled and given the rest to wind
+    /// down. Keep it below the Container App's termination grace period (60 s in Terraform), so the process exits, and
+    /// telemetry is flushed, before it is killed.
+    /// </summary>
+    public TimeSpan ShutdownTimeout { get; set; } = TimeSpan.FromSeconds(45);
 
     /// <summary>Gets or sets a value indicating whether the worker registers the nightly re-index Temporal Schedule.</summary>
     public bool NightlyReindexEnabled { get; set; } = true;

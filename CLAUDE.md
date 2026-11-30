@@ -54,8 +54,9 @@ kept by an admin). Not committed yet: a security fix to the deployed download li
 `prepared_downloads`, which the web tier can forge; now from the worker-only ledger `download_reservations`, migration
 `AddDownloadReservations`, which carries over the last 24 hours), and legacy archive files named as images must
 decrypt to something that starts like a photo or video (a wrong password passes the legacy padding check about once
-in 256 files; that made an integration test fail in CI).
-Tests: backend 295 (Core 124, Worker 69, Api 80 running as the least-privileged web database role, Integration 22),
+in 256 files; that made an integration test fail in CI), and the worker host stopping all four Temporal workers at
+once within `Worker:ShutdownTimeout` (45 s) instead of one after another within .NET's default 30 s.
+Tests: backend 297 (Core 124, Worker 71, Api 80 running as the least-privileged web database role, Integration 22),
 frontend lint/format/types + 72 unit + 36 E2E (5 on a phone-sized touch screen). Terraform state uses the owner's existing account
 (`rg-terraform-state`/`demonstration`/`terraform`; CI limited to `photo.terraform.tfstate` by custom roles + ABAC;
 docs/adr/0009). Images go to the owner's existing registry `crloginappdemo7fyguj` (`rg-loginapp-demo`, shared with

@@ -229,7 +229,7 @@ module "worker_app" {
   min_replicas                     = var.worker_replicas
   max_replicas                     = max(1, var.worker_replicas) # Container Apps requires a maximum of at least 1
   ingress                          = null
-  termination_grace_period_seconds = 60 # > Worker:GracefulShutdownTimeout (25 s)
+  termination_grace_period_seconds = 60 # > Worker:ShutdownTimeout (45 s, all Temporal workers draining at once for 25 s)
   tags                             = local.tags
 
   env = merge(local.common_env, {
