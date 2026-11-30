@@ -98,6 +98,80 @@ namespace PhotoManager.Data.Migrations
                     b.ToTable("album_photos", (string)null);
                 });
 
+            modelBuilder.Entity("PhotoManager.Data.Entities.ArchiveCheck", b =>
+                {
+                    b.Property<Guid>("PhotoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("photo_id");
+
+                    b.Property<string>("ArchiveETag")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("archive_e_tag");
+
+                    b.Property<DateTimeOffset?>("CheckedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_at");
+
+                    b.Property<string>("FoundSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("found_sha256")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset?>("IntactAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("intact_at");
+
+                    b.Property<string>("Result")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("result");
+
+                    b.Property<string>("Sha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("sha256")
+                        .IsFixedLength();
+
+                    b.HasKey("PhotoId")
+                        .HasName("pk_archive_checks");
+
+                    b.HasIndex("CheckedAt")
+                        .HasDatabaseName("ix_archive_checks_checked_at");
+
+                    b.HasIndex("Result", "CheckedAt")
+                        .HasDatabaseName("ix_archive_checks_result_checked_at");
+
+                    b.ToTable("archive_checks", (string)null);
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.ArchiveCheckRead", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("PhotoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("photo_id");
+
+                    b.Property<DateTimeOffset>("ReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_archive_check_reads");
+
+                    b.HasIndex("PhotoId")
+                        .HasDatabaseName("ix_archive_check_reads_photo_id");
+
+                    b.HasIndex("ReadAt")
+                        .HasDatabaseName("ix_archive_check_reads_read_at");
+
+                    b.ToTable("archive_check_reads", (string)null);
+                });
+
             modelBuilder.Entity("PhotoManager.Data.Entities.AuditEvent", b =>
                 {
                     b.Property<long>("Id")
@@ -673,6 +747,28 @@ namespace PhotoManager.Data.Migrations
                     b.Navigation("Album");
 
                     b.Navigation("Photo");
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.ArchiveCheck", b =>
+                {
+                    b.HasOne("PhotoManager.Data.Entities.Photo", "Photo")
+                        .WithOne()
+                        .HasForeignKey("PhotoManager.Data.Entities.ArchiveCheck", "PhotoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_archive_checks_photos_photo_id");
+
+                    b.Navigation("Photo");
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.ArchiveCheckRead", b =>
+                {
+                    b.HasOne("PhotoManager.Data.Entities.Photo", null)
+                        .WithMany()
+                        .HasForeignKey("PhotoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_archive_check_reads_photos_photo_id");
                 });
 
             modelBuilder.Entity("PhotoManager.Data.Entities.Album", b =>

@@ -46,6 +46,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public string WebKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
+    /// <summary>Gets the connection string of the database owner (the migrator), for tests of the grants themselves.</summary>
+    public string OwnerConnectionString => _postgres.GetConnectionString();
+
     /// <summary>Gets the connection string of the least-privileged web-tier role the API runs as.</summary>
     public string WebConnectionString => new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString())
     {

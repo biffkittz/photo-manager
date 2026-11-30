@@ -1,23 +1,36 @@
 <script setup lang="ts">
-/** Admin maintenance page: library health, start long-running jobs (Temporal workflows), watch progress. */
+/**
+ * Admin maintenance page: library statistics, archive health, start long-running jobs (Temporal workflows), watch
+ * progress.
+ */
 import { ref } from 'vue'
 import { ApiError } from '@/api/http'
-import type { JobKind } from '@/api/types'
+import type { ArchiveProblem, JobKind } from '@/api/types'
 import BaseButton from '@/components/BaseButton.vue'
 import BaseSpinner from '@/components/BaseSpinner.vue'
 import ErrorAlert from '@/components/ErrorAlert.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import { useCancelJob, useJobsQuery, useOverviewQuery, useStartJob } from '@/composables/useJobs'
+import {
+  useArchiveHealthQuery,
+  useCancelJob,
+  useJobsQuery,
+  useKeepArchivedFile,
+  useOverviewQuery,
+  useStartJob,
+} from '@/composables/useJobs'
 import { useNotificationsStore } from '@/stores/notifications'
+import ArchiveHealth from './ArchiveHealth.vue'
 import JobList from './JobList.vue'
 import LibraryStats from './LibraryStats.vue'
 
 const notifications = useNotificationsStore()
 const jobs = useJobsQuery()
 const overview = useOverviewQuery()
+const archiveHealth = useArchiveHealthQuery({ refetchInterval: 30_000 })
 const startJob = useStartJob()
 const cancelJob = useCancelJob()
+const keepArchivedFile = useKeepArchivedFile()
 
 const actions: { kind: JobKind; title: string; description: string }[] = [
   {
@@ -36,6 +49,12 @@ const actions: { kind: JobKind; title: string; description: string }[] = [
     title: 'Generate missing descriptions',
     description:
       'Ask Gemini to describe photos that have no description yet and name their files after the descriptions (uses Gemini API quota).',
+  },
+  {
+    kind: 'CheckArchive',
+    title: 'Check archive',
+    description:
+      'Read the next share of originals back from Wasabi and verify them, photos with problems first. Also runs nightly; at most three shares a day.',
   },
 ]
 
@@ -71,6 +90,31 @@ async function start(): Promise<void> {
   }
 }
 
+// Keeping a replaced legacy original: the admin confirms it was replaced on purpose.
+const keepPending = ref<ArchiveProblem | null>(null)
+const keepOpen = ref(false)
+
+function confirmKeep(problem: ArchiveProblem): void {
+  keepPending.value = problem
+  keepOpen.value = true
+}
+
+async function keep(): Promise<void> {
+  const problem = keepPending.value
+  if (!problem) return
+  try {
+    await keepArchivedFile.mutateAsync(problem.id)
+    notifications.notify('success', `Kept the new file of ${problem.fileName}.`)
+  } catch (e) {
+    notifications.notify(
+      'error',
+      e instanceof ApiError ? e.message : 'The new file could not be kept.',
+    )
+  } finally {
+    keepOpen.value = false
+  }
+}
+
 async function cancel(id: string): Promise<void> {
   cancelling.value = id
   try {
@@ -95,8 +139,26 @@ async function cancel(id: string): Promise<void> {
     </div>
 
     <div>
+      <h2 id="archive-health" tabindex="-1" class="mb-3 scroll-mt-4 text-lg font-semibold">
+        Archive health
+      </h2>
+      <ArchiveHealth
+        v-if="archiveHealth.data.value"
+        :health="archiveHealth.data.value"
+        @keep="confirmKeep"
+      />
+      <BaseSpinner v-else-if="archiveHealth.isPending.value" label="Loading archive health" />
+      <ErrorAlert
+        v-else-if="archiveHealth.error.value"
+        :message="archiveHealth.error.value.message"
+        retry-label="Retry"
+        @retry="archiveHealth.refetch()"
+      />
+    </div>
+
+    <div>
       <h2 class="mb-3 text-lg font-semibold">Maintenance</h2>
-      <ul class="grid gap-3 md:grid-cols-3">
+      <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <li
           v-for="action in actions"
           :key="action.kind"
@@ -146,6 +208,26 @@ async function cancel(id: string): Promise<void> {
         <BaseButton variant="ghost" @click="confirmOpen = false">Cancel</BaseButton>
         <BaseButton variant="primary" :loading="startJob.isPending.value" @click="start"
           >Start job</BaseButton
+        >
+      </template>
+    </ModalDialog>
+
+    <ModalDialog v-model:open="keepOpen" title="Keep the new file">
+      <p class="text-sm">
+        The archive file of <span class="font-medium break-all">{{ keepPending?.fileName }}</span>
+        is not the one that was archived. Keep it only if you replaced it yourself, for example by
+        re-uploading it with protect.ps1: from then on, the new file is what this photo's original
+        must be.
+      </p>
+      <p class="mt-2 text-sm text-muted">
+        If you did not replace it, cancel and restore an earlier version from the bucket instead
+        (operations guide, “Archive health”). Its thumbnails are made again by the next “Generate
+        missing thumbnails”.
+      </p>
+      <template #footer>
+        <BaseButton variant="ghost" @click="keepOpen = false">Cancel</BaseButton>
+        <BaseButton variant="primary" :loading="keepArchivedFile.isPending.value" @click="keep"
+          >Keep the new file</BaseButton
         >
       </template>
     </ModalDialog>

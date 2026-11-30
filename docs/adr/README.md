@@ -19,3 +19,4 @@ the decision, and the consequences we accepted. Superseded records stay, marked 
 | [0012](0012-google-sign-in-for-invited-members.md) | Family members are invited in the app and sign in with Google; admins stay GitHub-only | Accepted |
 | [0013](0013-shared-albums-and-timeline.md) | Shared family albums (nothing deleted), a year/month timeline that filters, and "On this day" | Accepted |
 | [0014](0014-photos-named-after-their-description.md) | Photos are named after their AI description; the name they arrived with is kept | Accepted |
+| [0015](0015-archive-health-check.md) | A nightly health check reads every original back from the archive every 90 days | Accepted |

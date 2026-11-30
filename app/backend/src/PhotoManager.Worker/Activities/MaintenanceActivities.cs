@@ -154,6 +154,7 @@ public sealed class MaintenanceActivities(
                 }
             }
 
+            await HandOverReplacedContentAsync(replaced.Select(r => r.Photo).ToList(), ct);
             foreach (var (photo, item) in replaced)
             {
                 await RefreshReplacedAsync(photo.Id, item, now, ct);
@@ -288,6 +289,35 @@ public sealed class MaintenanceActivities(
         }
 
         return await photos.OrderBy(p => p.Id).Select(p => p.Id).Take(query.Limit).ToListAsync(ActivityExecutionContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Before a replaced file's recorded content hash is cleared (<see cref="RefreshReplacedAsync"/>), hands it to the
+    /// archive health check as the content the photo must have, unless the check already holds one. Otherwise a
+    /// replacement made before the photo's first check (by protect.ps1, or by anyone with write access to the bucket)
+    /// would set the new content as the expected one; this way it is reported until restored, or kept by an admin
+    /// (docs/adr/0015-archive-health-check.md).
+    /// </summary>
+    private async Task HandOverReplacedContentAsync(List<IndexedPhoto> replaced, CancellationToken cancellationToken)
+    {
+        var known = replaced.Where(p => p.Sha256 is not null).ToList();
+        if (known.Count == 0)
+        {
+            return;
+        }
+
+        // An upsert, as a check may be writing the same row: a photo not checked yet gets an expectation only (no
+        // result), of the file whose content was recorded (its old ETag); a checked one keeps what it holds.
+        foreach (var photo in known)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO archive_checks (photo_id, sha256, archive_e_tag)
+                VALUES ({photo.Id}, {photo.Sha256}, {photo.ArchiveETag})
+                ON CONFLICT (photo_id) DO UPDATE SET sha256 = COALESCE(archive_checks.sha256, EXCLUDED.sha256)
+                """,
+                cancellationToken);
+        }
     }
 
     // The object was replaced in place (e.g. re-uploaded by protect.ps1): renditions and content facts are stale, and

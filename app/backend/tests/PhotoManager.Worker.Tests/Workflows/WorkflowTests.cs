@@ -1,8 +1,10 @@
 using PhotoManager.Core.Domain;
 using PhotoManager.Core.Workflows;
 using PhotoManager.Worker.Activities;
+using PhotoManager.Worker.Scheduling;
 using PhotoManager.Worker.Workflows;
 using Temporalio.Client;
+using Temporalio.Client.Schedules;
 using Temporalio.Testing;
 using Temporalio.Worker;
 
@@ -244,6 +246,196 @@ public sealed class WorkflowTests : IAsyncLifetime
         Assert.DoesNotContain($"renditions-failed:{unsupported}", fakes.Calls);
     }
 
+    [Fact]
+    public async Task Archive_check_reads_its_share_in_batches_and_counts_each_finding()
+    {
+        var fakes = new FakeActivities { ArchiveCheckPlan = new ArchiveCheckPlan(LibraryPhotos: 2700, ReadsLastDay: 0, DailyLimit: 90, Quota: 30) };
+        var first = Enumerable.Range(0, 25).Select(_ => Guid.NewGuid()).ToList();
+        var second = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList();
+        fakes.ArchiveCheckCandidates.Enqueue(first);
+        fakes.ArchiveCheckCandidates.Enqueue(second);
+        fakes.ArchiveCheckResults[first[3]] = ArchiveCheckResult.Missing;
+        fakes.ArchiveCheckResults[first[4]] = ArchiveCheckResult.Unreadable;
+        fakes.ArchiveCheckResults[second[0]] = ArchiveCheckResult.Changed;
+        fakes.UncheckablePhotos.Add(second[1]);
+
+        var progress = await RunAsync(fakes, (CheckArchiveWorkflow wf) => wf.RunAsync(new CheckArchiveInput(Guid.NewGuid())), TaskQueues.Batch);
+
+        Assert.Equal(new CheckArchiveProgress(Intact: 26, Missing: 1, Unreadable: 1, Changed: 1, NotChecked: 1), progress);
+        Assert.Equal(30, fakes.Calls.Count(c => c.StartsWith("check-archived:", StringComparison.Ordinal)));
+
+        // Sized once; the second batch asks only for what is left of the share, and skips every photo the first read.
+        Assert.Equal(1, fakes.Calls.Count(c => c == "plan-archive-check"));
+        Assert.Equal([25, 5], fakes.ArchiveCheckQueries.Select(q => q.Limit));
+        Assert.Equal(first, fakes.ArchiveCheckQueries[1].Skip!);
+
+        var final = fakes.Progress[^1];
+        Assert.Equal(JobStatus.Completed, final.Status);
+        Assert.Equal((29, 26, 3), (final.Processed, final.Succeeded, final.Failed));
+        Assert.Equal(
+            "Checked 29 photos: 26 intact, 3 with a problem (1 missing, 1 unreadable, 1 changed). See Archive health. 1 photo could not be checked and will be tried again.",
+            final.Summary);
+    }
+
+    [Fact]
+    public async Task Archive_check_skips_what_it_has_read_or_tried_and_nothing_an_earlier_check_read()
+    {
+        // Nothing is recorded for a photo that could not be checked, so without the skip list it would head every
+        // later batch again, retried each time. A new check starts with nothing to skip: a photo an earlier check read
+        // a minute ago (and an admin restored since) is due again at once.
+        var fakes = new FakeActivities { ArchiveCheckPlan = new ArchiveCheckPlan(LibraryPhotos: 2700, ReadsLastDay: 0, DailyLimit: 90, Quota: 30) };
+        var first = Enumerable.Range(0, 25).Select(_ => Guid.NewGuid()).ToList();
+        fakes.ArchiveCheckCandidates.Enqueue(first);
+        fakes.ArchiveCheckCandidates.Enqueue(Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList());
+        fakes.UncheckablePhotos.Add(first[0]);
+
+        var progress = await RunAsync(fakes, (CheckArchiveWorkflow wf) => wf.RunAsync(new CheckArchiveInput(Guid.NewGuid())), TaskQueues.Batch);
+
+        Assert.Equal(new CheckArchiveProgress(Intact: 29, NotChecked: 1), progress);
+        Assert.Empty(fakes.ArchiveCheckQueries[0].Skip!);
+        Assert.Equal(first, fakes.ArchiveCheckQueries[1].Skip!); // the photo that could not be checked included
+        Assert.Equal(JobStatus.Completed, fakes.Progress[^1].Status);
+    }
+
+    [Fact]
+    public async Task Archive_check_skips_photos_that_left_the_library_without_counting_them()
+    {
+        // A photo found missing or hidden as a copy since it was picked is no longer due: it is neither "could not be
+        // checked" nor part of the share, which goes to the next photo instead.
+        var fakes = new FakeActivities { ArchiveCheckPlan = new ArchiveCheckPlan(LibraryPhotos: 2700, ReadsLastDay: 0, DailyLimit: 90, Quota: 3) };
+        var gone = Guid.NewGuid();
+        fakes.ArchiveCheckCandidates.Enqueue([Guid.NewGuid(), gone, Guid.NewGuid()]);
+        fakes.ArchiveCheckCandidates.Enqueue([Guid.NewGuid()]);
+        fakes.LeftLibraryPhotos.Add(gone);
+
+        var progress = await RunAsync(fakes, (CheckArchiveWorkflow wf) => wf.RunAsync(new CheckArchiveInput(Guid.NewGuid())), TaskQueues.Batch);
+
+        Assert.Equal(new CheckArchiveProgress(Intact: 3), progress);
+        Assert.Equal([3, 1], fakes.ArchiveCheckQueries.Select(q => q.Limit));
+        Assert.Equal("Checked 3 photos: all intact.", fakes.Progress[^1].Summary);
+    }
+
+    [Fact]
+    public async Task Archive_check_stops_when_photo_after_photo_cannot_be_read()
+    {
+        // An outage: every retry still counts toward the daily limit, so the check gives up instead of spending it.
+        var fakes = new FakeActivities { ArchiveCheckPlan = new ArchiveCheckPlan(LibraryPhotos: 2700, ReadsLastDay: 0, DailyLimit: 90, Quota: 30) };
+        var first = Enumerable.Range(0, 25).Select(_ => Guid.NewGuid()).ToList();
+        fakes.ArchiveCheckCandidates.Enqueue(first);
+        fakes.ArchiveCheckCandidates.Enqueue(Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList());
+        foreach (var id in first.Skip(2).Take(6))
+        {
+            fakes.UncheckablePhotos.Add(id);
+        }
+
+        var progress = await RunAsync(fakes, (CheckArchiveWorkflow wf) => wf.RunAsync(new CheckArchiveInput(Guid.NewGuid())), TaskQueues.Batch);
+
+        Assert.Equal(new CheckArchiveProgress(Intact: 2, NotChecked: 6), progress);
+        Assert.Equal(8, fakes.Calls.Count(c => c.StartsWith("check-archived:", StringComparison.Ordinal)));
+        Assert.Single(fakes.ArchiveCheckQueries);
+        var final = fakes.Progress[^1];
+        Assert.Equal(JobStatus.Failed, final.Status);
+        Assert.Equal(
+            "Archive check stopped: 6 photos in a row could not be read, so the archive may be unavailable. Checked 2 photos: all intact. 6 photos could not be checked and will be tried again.",
+            final.Summary);
+    }
+
+    [Fact]
+    public async Task The_nightly_schedule_starts_the_check_under_the_id_checks_started_by_hand_use()
+    {
+        // A schedule appends the scheduled time to the IDs it starts, so it starts a launcher, never the check itself.
+        var schedule = NightlyArchiveCheckScheduler.Build(new PhotoManager.Worker.WorkerOptions());
+        Assert.Equal(WorkflowTypes.NightlyArchiveCheck, Assert.IsType<ScheduleActionStartWorkflow>(schedule.Action).Workflow);
+
+        var fakes = new FakeActivities { ArchiveCheckPlan = new ArchiveCheckPlan(LibraryPhotos: 3, ReadsLastDay: 0, DailyLimit: 9, Quota: 3) };
+        fakes.ArchiveCheckCandidates.Enqueue([Guid.NewGuid(), Guid.NewGuid()]);
+        using var worker = new TemporalWorker(_env!.Client, WorkerOptions(fakes, TaskQueues.Batch));
+        var progress = await worker.ExecuteAsync(async () =>
+        {
+            Assert.True(await _env.Client.ExecuteWorkflowAsync((NightlyArchiveCheckWorkflow wf) => wf.RunAsync(), new WorkflowOptions($"{WorkflowIds.NightlyArchiveCheck}-{Guid.NewGuid():N}", TaskQueues.Batch)));
+            return await _env.Client.GetWorkflowHandle(WorkflowIds.CheckArchive).GetResultAsync<CheckArchiveProgress>();
+        }, Ct);
+
+        Assert.Equal(2, progress.Intact);
+    }
+
+    [Fact]
+    public async Task The_nightly_check_is_skipped_while_another_check_runs()
+    {
+        // A check started from the Actions page holds the ID: the nightly one must not read the same photos alongside it.
+        var fakes = new FakeActivities();
+        using var worker = new TemporalWorker(_env!.Client, WorkerOptions(fakes, TaskQueues.Batch));
+        await worker.ExecuteAsync(async () =>
+        {
+            var running = await _env.Client.StartWorkflowAsync((WaitingWorkflow wf) => wf.RunAsync(), new WorkflowOptions(WorkflowIds.CheckArchive, TaskQueues.Batch));
+            try
+            {
+                // Real time: waiting on a result would otherwise let the test server skip ahead until the waiting
+                // workflow times out, freeing the ID.
+                var started = await _env.WithAutoTimeSkippingDisabledAsync(() =>
+                    _env.Client.ExecuteWorkflowAsync((NightlyArchiveCheckWorkflow wf) => wf.RunAsync(), new WorkflowOptions($"{WorkflowIds.NightlyArchiveCheck}-{Guid.NewGuid():N}", TaskQueues.Batch)));
+                Assert.False(started);
+            }
+            finally
+            {
+                await running.TerminateAsync();
+            }
+        }, Ct);
+
+        Assert.DoesNotContain("plan-archive-check", fakes.Calls);
+    }
+
+    [Fact]
+    public async Task Archive_check_ends_when_nothing_else_is_due()
+    {
+        var fakes = new FakeActivities { ArchiveCheckPlan = new ArchiveCheckPlan(LibraryPhotos: 3, ReadsLastDay: 0, DailyLimit: 9, Quota: 3) };
+        fakes.ArchiveCheckCandidates.Enqueue([Guid.NewGuid(), Guid.NewGuid()]);
+
+        var progress = await RunAsync(fakes, (CheckArchiveWorkflow wf) => wf.RunAsync(new CheckArchiveInput(Guid.NewGuid())), TaskQueues.Batch);
+
+        Assert.Equal(2, progress.Intact);
+        Assert.Single(fakes.ArchiveCheckQueries);
+        Assert.Equal("Checked 2 photos: all intact.", fakes.Progress[^1].Summary);
+    }
+
+    [Fact]
+    public async Task Archive_check_reads_nothing_once_the_daily_limit_is_reached()
+    {
+        var fakes = new FakeActivities { ArchiveCheckPlan = new ArchiveCheckPlan(LibraryPhotos: 9000, ReadsLastDay: 300, DailyLimit: 300, Quota: 0) };
+        fakes.ArchiveCheckCandidates.Enqueue([Guid.NewGuid()]);
+
+        var progress = await RunAsync(fakes, (CheckArchiveWorkflow wf) => wf.RunAsync(new CheckArchiveInput()), TaskQueues.Batch);
+
+        Assert.Equal(0, progress.Checked());
+        Assert.Empty(fakes.ArchiveCheckQueries);
+        Assert.DoesNotContain(fakes.Calls, c => c.StartsWith("check-archived:", StringComparison.Ordinal));
+        Assert.Equal(JobStatus.Completed, fakes.Progress[^1].Status);
+        Assert.Equal(
+            "Nothing checked: originals were read back 300 times in the last 24 hours, and the daily limit is 300. The nightly check carries on tomorrow.",
+            fakes.Progress[^1].Summary);
+    }
+
+    [Fact]
+    public async Task Archive_check_stops_when_a_read_is_refused_at_the_daily_limit()
+    {
+        // The plan allowed a full share, but the read activity enforces the limit itself (reads elsewhere, or forged
+        // workflow input): the check ends at the first refusal instead of trying every remaining photo.
+        var fakes = new FakeActivities { ArchiveCheckPlan = new ArchiveCheckPlan(LibraryPhotos: 2700, ReadsLastDay: 0, DailyLimit: 90, Quota: 30), ArchiveReadsAllowed = 5 };
+        fakes.ArchiveCheckCandidates.Enqueue(Enumerable.Range(0, 25).Select(_ => Guid.NewGuid()).ToList());
+        fakes.ArchiveCheckCandidates.Enqueue(Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList());
+
+        var progress = await RunAsync(fakes, (CheckArchiveWorkflow wf) => wf.RunAsync(new CheckArchiveInput(Guid.NewGuid())), TaskQueues.Batch);
+
+        Assert.Equal(new CheckArchiveProgress(Intact: 5), progress);
+        Assert.Equal(6, fakes.Calls.Count(c => c.StartsWith("check-archived:", StringComparison.Ordinal))); // three groups of two
+        Assert.Single(fakes.ArchiveCheckQueries);
+        var final = fakes.Progress[^1];
+        Assert.Equal(JobStatus.Completed, final.Status);
+        Assert.Equal(
+            "Checked 5 photos: all intact. The daily limit of archive reads was reached, so the check stopped there. The nightly check carries on tomorrow.",
+            final.Summary);
+    }
+
     private async Task<TResult> RunAsync<TWorkflow, TResult>(
         FakeActivities fakes,
         System.Linq.Expressions.Expression<Func<TWorkflow, Task<TResult>>> run,
@@ -271,6 +463,9 @@ public sealed class WorkflowTests : IAsyncLifetime
             .AddWorkflow<PhotoIngestWorkflow>()
             .AddWorkflow<ReindexArchiveWorkflow>()
             .AddWorkflow<BackfillWorkflow>()
+            .AddWorkflow<CheckArchiveWorkflow>()
+            .AddWorkflow<NightlyArchiveCheckWorkflow>()
+            .AddWorkflow<WaitingWorkflow>()
             .AddWorkflow<EnsureRenditionsWorkflow>()
             .AddAllActivities(fakes);
 }

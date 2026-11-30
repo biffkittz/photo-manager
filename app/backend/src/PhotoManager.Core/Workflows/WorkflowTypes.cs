@@ -23,4 +23,13 @@ public static class WorkflowTypes
 
     /// <summary>Generates missing renditions or descriptions in bulk.</summary>
     public const string Backfill = "Backfill";
+
+    /// <summary>Reads a share of the originals back from the archive and verifies them.</summary>
+    public const string CheckArchive = "CheckArchive";
+
+    /// <summary>Started by the nightly schedule: starts <see cref="CheckArchive"/> unless one is already running.</summary>
+    public const string NightlyArchiveCheck = "NightlyArchiveCheck";
+
+    /// <summary>Accepts the content the archive health check found in a replaced legacy original (an admin's decision).</summary>
+    public const string KeepArchiveFile = "KeepArchiveFile";
 }

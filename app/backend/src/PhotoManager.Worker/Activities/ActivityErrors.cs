@@ -19,6 +19,8 @@ internal static class ActivityErrors
     public const string UnsupportedImage = "UnsupportedImage";
 
     private const int MaxFailureMessageLength = 1000;
+
+    private const string ArchiveMismatchMessage = "The archived original is not this photo's file. Admins can see it under Archive health on the Actions page.";
     public const string DecryptionFailed = "DecryptionFailed";
     public const string KeyUnavailable = "KeyUnavailable";
     public const string NotFound = "NotFound";
@@ -29,9 +31,12 @@ internal static class ActivityErrors
     /// <summary>A configured limit was reached (for example the daily download limit); the message says which.</summary>
     public const string LimitReached = "LimitReached";
 
+    /// <summary>A v2 archive file that is not its photo's own (see <see cref="ArchiveFileMismatchException"/>).</summary>
+    public const string ArchiveMismatch = "ArchiveMismatch";
+
     /// <summary>Gets error types that must never be retried. Shared by every retry policy.</summary>
     public static IReadOnlyCollection<string> PermanentTypes { get; } =
-        [UnsupportedImage, DecryptionFailed, KeyUnavailable, NotFound, DescriptionRejected, InvalidState, TooLarge, LimitReached];
+        [UnsupportedImage, DecryptionFailed, KeyUnavailable, NotFound, DescriptionRejected, InvalidState, TooLarge, LimitReached, ArchiveMismatch];
 
     /// <summary>Creates a non-retryable failure.</summary>
     public static ApplicationFailureException Permanent(string errorType, string message, Exception? inner = null) =>
@@ -49,6 +54,7 @@ internal static class ActivityErrors
             PhotoDecryptionException or CryptographicException => Permanent(DecryptionFailed, "The file could not be decrypted; it may be corrupted.", exception),
             PhotoKeyUnavailableException => Permanent(KeyUnavailable, "The key required for this file is not configured.", exception),
             StorageObjectNotFoundException => Permanent(NotFound, "The stored file could not be found.", exception),
+            ArchiveFileMismatchException => Permanent(ArchiveMismatch, ArchiveMismatchMessage, exception),
             PhotoDescriptionRejectedException => Permanent(DescriptionRejected, exception.Message, exception),
 
             // Rate limiting or overload at Gemini (429, 5xx): retried, honouring the server's Retry-After when it sends
@@ -109,6 +115,7 @@ internal static class ActivityErrors
             DecryptionFailed => "The file could not be decrypted; it may be corrupted.",
             KeyUnavailable => "The key required for this file is not configured.",
             NotFound => "The stored file could not be found.",
+            ArchiveMismatch => ArchiveMismatchMessage,
             InvalidState => "The photo was not in a state that allows this operation.",
             _ => "Processing failed after several attempts. Try again later.",
         };

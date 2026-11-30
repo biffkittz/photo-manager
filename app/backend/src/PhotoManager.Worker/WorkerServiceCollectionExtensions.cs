@@ -29,6 +29,7 @@ public static class WorkerServiceCollectionExtensions
             .Validate(o => o.MaxPhotosPerDownload > 0, "Worker:MaxPhotosPerDownload must be positive.")
             .Validate(o => o.MaxDownloadBytes > 0, "Worker:MaxDownloadBytes must be positive.")
             .Validate(o => o.MaxDownloadPhotosPerDay > 0, "Worker:MaxDownloadPhotosPerDay must be positive.")
+            .Validate(o => o.MaxArchiveCheckReadsPerDay > 0, "Worker:MaxArchiveCheckReadsPerDay must be positive.")
             .ValidateOnStart();
         services.AddOptions<ArchiveStorageOptions>().BindConfiguration(ArchiveStorageOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<BlobStorageOptions>().BindConfiguration(BlobStorageOptions.SectionName);
@@ -59,6 +60,7 @@ public static class WorkerServiceCollectionExtensions
 
         AddWorkers(services, configuration.GetSection(WorkerOptions.SectionName).Get<WorkerOptions>() ?? new WorkerOptions());
         services.AddHostedService<NightlyReindexScheduler>();
+        services.AddHostedService<NightlyArchiveCheckScheduler>();
         return services;
     }
 
@@ -86,7 +88,11 @@ public static class WorkerServiceCollectionExtensions
             .ConfigureOptions(o => Tune(o, options, options.BatchMaxConcurrentActivities))
             .AddWorkflow<ReindexArchiveWorkflow>()
             .AddWorkflow<BackfillWorkflow>()
+            .AddWorkflow<CheckArchiveWorkflow>()
+            .AddWorkflow<KeepArchiveFileWorkflow>()
+            .AddWorkflow<NightlyArchiveCheckWorkflow>()
             .AddScopedActivities<MaintenanceActivities>()
+            .AddScopedActivities<ArchiveCheckActivities>()
             .AddScopedActivities<RenditionActivities>()
             .AddScopedActivities<DescribeActivities>();
 

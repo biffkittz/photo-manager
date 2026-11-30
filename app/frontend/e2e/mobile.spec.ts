@@ -1,5 +1,13 @@
 import type { Locator, Page } from '@playwright/test'
-import { admin, expect, expectAccessible, mockSession, pixelPng, test } from './fixtures'
+import {
+  admin,
+  expect,
+  expectAccessible,
+  healthyArchive,
+  mockSession,
+  pixelPng,
+  test,
+} from './fixtures'
 
 // A phone: 390 x 844 CSS pixels with a touch screen (so `pointer: coarse` styles apply).
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
@@ -199,6 +207,29 @@ test('no page is wider than the phone screen', async ({ page }) => {
           summary: 'Gemini quota reached, waiting 60 seconds before continuing',
         },
       ],
+    }),
+  )
+  // A problem with a long file name: the banner on every page and the list on Actions must wrap, not overflow.
+  await page.route('**/api/jobs/archive-health', (route) =>
+    route.fulfill({
+      json: {
+        ...healthyArchive,
+        photos: 48213,
+        checkedPhotos: 20114,
+        problems: 1,
+        lastCheckedAt: '2026-11-29T11:12:00Z',
+        problemPhotos: [
+          {
+            id: 'p1',
+            fileName:
+              'grandma_and_grandpa_dancing_at_the_wedding_reception_in_the_garden_of_the_old_farmhouse.jpg',
+            result: 'Changed',
+            checkedAt: '2026-11-29T11:12:00Z',
+            intactAt: '2026-09-01T11:05:00Z',
+            canKeep: true, // with its "Keep the new file" button
+          },
+        ],
+      },
     }),
   )
   await page.route('**/api/members', (route) =>

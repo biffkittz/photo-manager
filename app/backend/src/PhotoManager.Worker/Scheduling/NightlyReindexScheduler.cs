@@ -2,7 +2,6 @@ using Microsoft.Extensions.Options;
 using PhotoManager.Core.Workflows;
 using Temporalio.Client;
 using Temporalio.Client.Schedules;
-using Temporalio.Exceptions;
 
 namespace PhotoManager.Worker.Scheduling;
 
@@ -46,28 +45,6 @@ public sealed class NightlyReindexScheduler(ITemporalClient client, IOptions<Wor
             },
         };
 
-        for (var attempt = 1; !stoppingToken.IsCancellationRequested; attempt++)
-        {
-            try
-            {
-                try
-                {
-                    await client.CreateScheduleAsync(WorkflowIds.NightlyReindexSchedule, schedule);
-                    logger.LogInformation("Created schedule {ScheduleId}", WorkflowIds.NightlyReindexSchedule);
-                }
-                catch (ScheduleAlreadyRunningException)
-                {
-                    await client.GetScheduleHandle(WorkflowIds.NightlyReindexSchedule).UpdateAsync(_ => new ScheduleUpdate(schedule));
-                    logger.LogInformation("Updated schedule {ScheduleId}", WorkflowIds.NightlyReindexSchedule);
-                }
-
-                return;
-            }
-            catch (RpcException ex) when (attempt < 10)
-            {
-                logger.LogWarning(ex, "Registering the nightly schedule failed (attempt {Attempt}); retrying", attempt);
-                await Task.Delay(TimeSpan.FromSeconds(Math.Min(60, 5 * attempt)), stoppingToken);
-            }
-        }
+        await ScheduleRegistration.EnsureAsync(client, WorkflowIds.NightlyReindexSchedule, schedule, logger, stoppingToken);
     }
 }

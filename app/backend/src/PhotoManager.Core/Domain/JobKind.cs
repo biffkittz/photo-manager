@@ -12,4 +12,7 @@ public enum JobKind
 
     /// <summary>Generate missing AI descriptions for archived photos.</summary>
     BackfillDescriptions,
+
+    /// <summary>Read a share of the originals back from the archive and verify them (archive health check).</summary>
+    CheckArchive,
 }

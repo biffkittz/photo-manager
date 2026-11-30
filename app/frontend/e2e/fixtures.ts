@@ -32,9 +32,20 @@ export async function mockSession(
   )
 }
 
+/** An archive health report with nothing wrong: what admins' pages (the banner, Actions) see unless a test says otherwise. */
+export const healthyArchive = {
+  photos: 0,
+  checkedPhotos: 0,
+  problems: 0,
+  lastCheckedAt: null,
+  allCheckedSince: null,
+  cycleDays: 90,
+  problemPhotos: [],
+}
+
 /**
  * Fails the test on any CSP violation or uncaught page error. The gallery's timeline and "On this day" answer
- * empty unless a test mocks them itself (routes registered later win).
+ * empty, and the archive health report healthy, unless a test mocks them itself (routes registered later win).
  */
 export const test = base.extend<{ guard: void; galleryExtras: void }>({
   guard: [
@@ -54,6 +65,9 @@ export const test = base.extend<{ guard: void; galleryExtras: void }>({
     async ({ page }, use) => {
       await page.route(/\/api\/photos\/(timeline|on-this-day)\?/, (route) =>
         route.fulfill({ json: [] }),
+      )
+      await page.route('**/api/jobs/archive-health', (route) =>
+        route.fulfill({ json: healthyArchive }),
       )
       await use()
     },

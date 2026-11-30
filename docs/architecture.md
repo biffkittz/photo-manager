@@ -45,7 +45,7 @@ flowchart LR
 | Component | Technology | Responsibility |
 |---|---|---|
 | Web (`ca-photo-web`) | ASP.NET Core 11, Kestrel :8080, Vue 3 SPA in `wwwroot` | GitHub and Google sign-in, invites, gallery/search/timeline and album API, streams renditions and prepared downloads (decrypting with the **web key**), stages uploads, starts workflows |
-| Worker (`ca-photo-worker`) | .NET 11, Temporal .NET SDK | All archive cryptography, Gemini calls, renditions, indexing, downloads. No public ingress |
+| Worker (`ca-photo-worker`) | .NET 11, Temporal .NET SDK | All archive cryptography, Gemini calls, renditions, indexing, archive health checks, downloads. No public ingress |
 | Migrator (`caj-photo-migrate`) | .NET 11 console, Container Apps Job | Applies EF Core migrations and least-privilege PostgreSQL grants inside the VNet |
 | PostgreSQL | Azure Database for PostgreSQL flexible server | Photo metadata, albums, jobs, downloads, audit log. No photo bytes |
 | Blob storage | Azure Storage (private endpoint, Entra-only) | Web-key-encrypted staging uploads, renditions, prepared downloads; Data Protection key ring |
@@ -155,6 +155,28 @@ app (for example by `protect.ps1`) and stamping `last_seen_at`. It continues-as-
 photos not seen since the scan began as `Missing`, refusing implausible sweeps (empty listing, or more than
 20% of the library). A Temporal **Schedule** runs it nightly (09:00 UTC with 30 minutes jitter).
 
+### Checking the archive
+
+`CheckArchive` ([ADR 0015](adr/0015-archive-health-check.md)) reads originals back from Wasabi on the workers,
+decrypts each one completely and compares its SHA-256 with the recorded content hash, so every original is verified
+once every 90 days. A Temporal **Schedule** runs it nightly (11:00 UTC, two hours after the re-index): 1/90 of the
+library and at least 25 photos. The schedule starts `NightlyArchiveCheck`, which starts the check as
+`check-archive`, the ID manual checks use too, so a nightly and a manual check never run at once. Photos whose last
+check failed come first, then photos never checked, then those checked longest ago. Each run checks 25 photos, two
+at a time, then continues-as-new. Photos it could not check (an outage, through every retry) are skipped by its
+later batches like every photo it has read, and six in a row stop it. Nothing is skipped because an earlier check
+read it, so a restored file is re-checked at once. What an original must contain is held in `archive_checks.sha256`
+once known. When the re-index clears a replaced file's hash on the photo, it hands that hash over first, and
+replaced files are checked the next night. v2 files must also carry their own photo id and match the content hash
+sealed into them, which the workers' loader enforces for every read. A replaced legacy file stays `Changed` until
+restored, or kept by an admin (`KeepArchiveFile`, a worker workflow the API starts and waits for). Results go to
+`archive_checks`, which only the workers write: the Actions page reports them, and admins see a banner while any
+photo has a problem. The workers allow at most three nights' worth of reads in any 24 hours, and never more than
+`Worker:MaxArchiveCheckReadsPerDay` (2,000). The read activity records every read attempt in `archive_check_reads`
+(append-only for the workers, no access for the web tier) under an advisory lock, and refuses reads beyond the
+limit. So neither concurrent activities nor forged workflow input can exceed it. The check never changes a photo's
+status, and the plaintext is only hashed, never stored.
+
 ## Temporal design
 
 | Best practice (docs.temporal.io/best-practices) | How it is applied |
@@ -163,11 +185,11 @@ photos not seen since the scan began as `Missing`, refusing implausible sweeps (
 | Client-side encryption of payloads | `AesGcmPayloadCodec` + encoded failure attributes; Temporal Cloud stores ciphertext only, and unencrypted payloads are rejected |
 | Idempotent activities, deterministic ids | Archive keys derive from the photo id; DB writes are upserts/state checks; workflow ids derive from domain ids |
 | Always set StartToClose; bounded retries; non-retryable errors | `ActivityProfiles`: per-activity timeouts above downstream timeouts, exponential backoff, `NonRetryableErrorTypes` for permanent failures |
-| Heartbeat only long activities | Downloads (per photo) and indexing pages |
-| Continue-as-new for long-running work | Re-index (every 20 pages) and backfills (every batch of 25) |
+| Heartbeat only long activities | Downloads (per photo), indexing pages and archive checks (every 16 MB read) |
+| Continue-as-new for long-running work | Re-index (every 20 pages), backfills and archive checks (every batch of 25) |
 | Separate task queues per workload | `photo-ingest`, `photo-interactive`, `photo-batch`, `photo-ai` (Gemini, server-side rate limit) |
-| Schedules for periodic work | Nightly re-index Schedule with jitter and overlap = skip |
-| Batch fan-out, avoid a child workflow per item | Backfill processes 25 ids per run with parallelism 5 |
+| Schedules for periodic work | Nightly re-index and archive check Schedules with jitter and overlap = skip |
+| Batch fan-out, avoid a child workflow per item | Backfill processes 25 ids per run with parallelism 5; the archive check 25 with parallelism 2 |
 | API keys per service, scoped to the namespace | Terraform creates namespace-scoped service accounts `photo-prod-web` / `photo-prod-worker` |
 | Instrument SDK metrics | Temporal runtime metrics exported via OpenTelemetry to Application Insights |
 | Graceful shutdown | `GracefulShutdownTimeout` 25 s < Container Apps termination grace 60 s |

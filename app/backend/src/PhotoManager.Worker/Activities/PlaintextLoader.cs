@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
+using PhotoManager.Core.Crypto;
 using PhotoManager.Core.Domain;
 using PhotoManager.Data.Entities;
 using PhotoManager.Infrastructure.Crypto;
@@ -77,10 +78,15 @@ public sealed class PlaintextLoader(IBlobStore blobs, IArchiveStore archive, Pho
         }
     }
 
-    /// <summary>Opens an archive original as a plaintext stream (used for streaming downloads).</summary>
+    /// <summary>
+    /// Opens an archive original as a plaintext stream (used for streaming downloads). A v2 file must be the photo's
+    /// own: the photo id sealed into it with the archive password must be this photo's, otherwise
+    /// <see cref="ArchiveFileMismatchException"/> is thrown before any content is read. Legacy files carry no such
+    /// binding.
+    /// </summary>
     /// <param name="photo">The photo record.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Plaintext stream.</returns>
+    /// <returns>Plaintext stream (a <see cref="V2DecryptStream"/> for v2 files).</returns>
     public async Task<Stream> OpenArchivedAsync(Photo photo, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(photo);
@@ -98,7 +104,17 @@ public sealed class PlaintextLoader(IBlobStore blobs, IArchiveStore archive, Pho
         }
 
         var encrypted = await archive.OpenReadAsync(photo.ArchiveKey, cancellationToken).ConfigureAwait(false);
-        return await crypto.OpenArchiveDecryptStreamAsync(encrypted, format, cancellationToken).ConfigureAwait(false);
+        var plaintext = await crypto.OpenArchiveDecryptStreamAsync(encrypted, format, cancellationToken).ConfigureAwait(false);
+
+        // Every v2 archive file the workers write seals its photo id (IngestActivities). Without the password nobody can
+        // forge that, but anyone who can write to the bucket can copy another photo's valid file over this one.
+        if (format == EncryptionFormat.V2 && (plaintext as V2DecryptStream)?.Metadata?.PhotoId != photo.Id)
+        {
+            await plaintext.DisposeAsync().ConfigureAwait(false);
+            throw new ArchiveFileMismatchException();
+        }
+
+        return plaintext;
     }
 
     private async Task<LoadedImage> BufferAsync(Stream plaintext, CancellationToken cancellationToken)

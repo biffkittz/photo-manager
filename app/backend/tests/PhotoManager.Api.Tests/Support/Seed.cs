@@ -19,8 +19,8 @@ internal static class Seed
                     Id = id,
                     Source = PhotoSource.Archive,
                     Status = seed.Status,
-                    EncryptionFormat = EncryptionFormat.LegacyV1,
-                    ArchiveKey = $"2024-01-01/{id:N}.jpg.encrypted",
+                    EncryptionFormat = seed.V2 ? EncryptionFormat.V2 : EncryptionFormat.LegacyV1,
+                    ArchiveKey = seed.V2 ? ArchiveObjectKeys.ForV2(id, DateTimeOffset.UtcNow) : $"2024-01-01/{id:N}.jpg.encrypted",
                     OriginalFileName = seed.OriginalFileName ?? seed.FileName ?? $"{id:N}.jpg",
                     FileName = seed.FileName ?? $"{id:N}.jpg",
                     ContentType = "image/jpeg",
@@ -48,10 +48,12 @@ internal static class Seed
 /// <param name="Status">Lifecycle status.</param>
 /// <param name="FileName">The name shown in the library (default: the id).</param>
 /// <param name="OriginalFileName">The name the photo arrived with (default: <paramref name="FileName"/>).</param>
+/// <param name="V2">True for an uploaded (v2) original; legacy protect.ps1 files by default.</param>
 internal sealed record PhotoSeed(
     string? Description = null,
     DateTimeOffset? TakenAt = null,
     DateTimeOffset? UploadedAt = null,
     PhotoStatus Status = PhotoStatus.Ready,
     string? FileName = null,
-    string? OriginalFileName = null);
+    string? OriginalFileName = null,
+    bool V2 = false);

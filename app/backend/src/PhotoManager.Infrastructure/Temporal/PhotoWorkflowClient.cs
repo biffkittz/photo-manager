@@ -22,6 +22,9 @@ public sealed class PhotoWorkflowClient(ITemporalClient client)
     /// <summary>The longest a workflow start may take before it counts as Temporal being unavailable.</summary>
     public static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>The longest <see cref="KeepArchivedFileAsync"/> waits for the worker to record the decision.</summary>
+    public static readonly TimeSpan KeepTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>
     /// Starts ingesting an uploaded photo, or joins the run already in progress. A finished run may be followed by a
     /// new one (a retry after a failure); the workflow itself never downgrades a photo that is already ready.
@@ -99,6 +102,51 @@ public sealed class PhotoWorkflowClient(ITemporalClient client)
             TaskQueues.Batch,
             WorkflowIdReusePolicy.AllowDuplicate,
             WorkflowIdConflictPolicy.Fail);
+
+    /// <summary>Starts an archive health check. Throws <see cref="Temporalio.Exceptions.WorkflowAlreadyStartedException"/> if one is running.</summary>
+    /// <param name="jobId">The job record id.</param>
+    /// <returns>The run id of the started workflow.</returns>
+    public Task<string?> StartArchiveCheckAsync(Guid jobId) =>
+        StartAsync(
+            WorkflowTypes.CheckArchive,
+            new CheckArchiveInput(jobId),
+            WorkflowIds.CheckArchive,
+            TaskQueues.Batch,
+            WorkflowIdReusePolicy.AllowDuplicate,
+            WorkflowIdConflictPolicy.Fail);
+
+    /// <summary>
+    /// Keeps a replaced legacy original as its photo's content (an admin's decision) and waits for the worker to record
+    /// it: a quick database update, so the admin sees the outcome at once. Throws
+    /// <see cref="Temporalio.Exceptions.WorkflowFailedException"/> when the worker refuses (the photo may no longer be
+    /// kept), and <see cref="TimeoutException"/> when it has not answered within <see cref="KeepTimeout"/>.
+    /// </summary>
+    /// <param name="photoId">The photo.</param>
+    /// <param name="requestedBy">Who decided.</param>
+    /// <returns>A task that completes when the decision is recorded.</returns>
+    public async Task KeepArchivedFileAsync(Guid photoId, string requestedBy)
+    {
+        var handle = await client.StartWorkflowAsync(
+            WorkflowTypes.KeepArchiveFile,
+            [new KeepArchiveFileInput(photoId, requestedBy)],
+            new WorkflowOptions(WorkflowIds.KeepArchiveFile(photoId), TaskQueues.Batch)
+            {
+                IdReusePolicy = WorkflowIdReusePolicy.AllowDuplicate,
+                IdConflictPolicy = WorkflowIdConflictPolicy.UseExisting,
+                Rpc = new RpcOptions { Timeout = StartTimeout },
+            }).ConfigureAwait(false);
+
+        using var timeout = new CancellationTokenSource(KeepTimeout);
+        try
+        {
+            await handle.GetResultAsync(rpcOptions: new RpcOptions { CancellationToken = timeout.Token }).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (timeout.IsCancellationRequested && ex is not Temporalio.Exceptions.WorkflowFailedException)
+        {
+            // The wait was cut short (an OperationCanceledException or a cancelled RPC, depending on where it was).
+            throw new TimeoutException("The worker did not record the decision in time.", ex);
+        }
+    }
 
     /// <summary>Requests cancellation of one run chain (the workflow cleans up and records the outcome).</summary>
     /// <param name="workflowId">The workflow id.</param>

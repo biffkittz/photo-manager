@@ -15,6 +15,22 @@ public static class WorkflowIds
     /// <summary>Singleton ID of the archive re-index workflow.</summary>
     public const string ReindexArchive = "reindex-archive";
 
+    /// <summary>ID of the Temporal Schedule that triggers the nightly archive health check.</summary>
+    public const string NightlyArchiveCheckSchedule = "nightly-archive-check";
+
+    /// <summary>
+    /// Singleton ID of the archive health check workflow, whether started from the Actions page or by the nightly
+    /// schedule (through <see cref="NightlyArchiveCheck"/>): Temporal runs one execution per ID at a time, so two checks
+    /// never overlap.
+    /// </summary>
+    public const string CheckArchive = "check-archive";
+
+    /// <summary>
+    /// ID of the workflow the nightly schedule starts (Temporal appends the scheduled time). A schedule cannot start
+    /// <see cref="CheckArchive"/> itself under that fixed ID, so this one does.
+    /// </summary>
+    public const string NightlyArchiveCheck = "start-nightly-archive-check";
+
     /// <summary>Gets the ingest workflow ID for a photo.</summary>
     /// <param name="photoId">The photo identifier.</param>
     /// <returns>The workflow ID.</returns>
@@ -34,6 +50,11 @@ public static class WorkflowIds
     /// <param name="photoId">The photo identifier.</param>
     /// <returns>The workflow ID.</returns>
     public static string DescribePhoto(Guid photoId) => Format("describe", photoId);
+
+    /// <summary>Gets the ID of the workflow that keeps a replaced legacy original as its photo's content.</summary>
+    /// <param name="photoId">The photo identifier.</param>
+    /// <returns>The workflow ID.</returns>
+    public static string KeepArchiveFile(Guid photoId) => Format("keep-archive-file", photoId);
 
     /// <summary>Gets the singleton backfill workflow ID for a job kind.</summary>
     /// <param name="kind">The backfill kind.</param>

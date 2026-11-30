@@ -3,6 +3,7 @@ import AppHeader from '@/components/AppHeader.vue'
 import BaseSpinner from '@/components/BaseSpinner.vue'
 import ErrorBoundary from '@/components/ErrorBoundary.vue'
 import ToastHost from '@/components/ToastHost.vue'
+import ArchiveHealthBanner from '@/features/jobs/ArchiveHealthBanner.vue'
 </script>
 
 <template>
@@ -13,6 +14,7 @@ import ToastHost from '@/components/ToastHost.vue'
     Skip to content
   </a>
   <AppHeader />
+  <ArchiveHealthBanner />
   <main id="main-content" class="mx-auto max-w-7xl px-4 py-6">
     <ErrorBoundary>
       <RouterView v-slot="{ Component }">

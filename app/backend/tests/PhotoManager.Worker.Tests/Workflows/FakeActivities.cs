@@ -163,5 +163,62 @@ public sealed class FakeActivities
         DescribedArchived.Enqueue(input);
     }
 
+    public ArchiveCheckPlan ArchiveCheckPlan { get; set; } = new(100, 0, 75, 25);
+
+    public Queue<IReadOnlyList<Guid>> ArchiveCheckCandidates { get; } = new();
+
+    public List<ArchiveCheckQuery> ArchiveCheckQueries { get; } = [];
+
+    /// <summary>What checking each photo finds (intact unless listed); photos listed in <see cref="UncheckablePhotos"/> fail.</summary>
+    public Dictionary<Guid, ArchiveCheckResult> ArchiveCheckResults { get; } = [];
+
+    public HashSet<Guid> UncheckablePhotos { get; } = [];
+
+    /// <summary>Photos that left the library before their check (the activity then reads nothing and returns null).</summary>
+    public HashSet<Guid> LeftLibraryPhotos { get; } = [];
+
+    /// <summary>How many more reads the daily limit allows (unlimited when null); reads beyond it are refused.</summary>
+    public int? ArchiveReadsAllowed { get; set; }
+
+    private int _archiveReads;
+
+    [Activity("PlanArchiveCheck")]
+    public ArchiveCheckPlan PlanArchiveCheck()
+    {
+        Calls.Enqueue("plan-archive-check");
+        return ArchiveCheckPlan;
+    }
+
+    [Activity("FindArchiveCheckCandidates")]
+    public IReadOnlyList<Guid> FindArchiveCheckCandidates(ArchiveCheckQuery query)
+    {
+        lock (ArchiveCheckQueries)
+        {
+            ArchiveCheckQueries.Add(query);
+        }
+
+        return ArchiveCheckCandidates.Count > 0 ? ArchiveCheckCandidates.Dequeue() : [];
+    }
+
+    [Activity("CheckArchivedPhoto")]
+    public ArchiveCheckResult? CheckArchivedPhoto(Guid photoId)
+    {
+        Calls.Enqueue($"check-archived:{photoId}");
+        if (ArchiveReadsAllowed is { } allowed && Interlocked.Increment(ref _archiveReads) > allowed)
+        {
+            throw Permanent("LimitReached");
+        }
+
+        if (LeftLibraryPhotos.Contains(photoId))
+        {
+            return null;
+        }
+
+        // Non-retryable only to keep the test fast: in production an outage is retried before the photo is given up.
+        return UncheckablePhotos.Contains(photoId)
+            ? throw new ApplicationFailureException("archive unavailable", "StorageUnavailable", nonRetryable: true)
+            : ArchiveCheckResults.GetValueOrDefault(photoId, ArchiveCheckResult.Intact);
+    }
+
     public static ApplicationFailureException Permanent(string type) => new($"{type} for test", type, nonRetryable: true);
 }

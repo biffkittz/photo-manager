@@ -34,6 +34,10 @@ feature components; `src/components` shared UI; `src/composables` reusable logic
 - Accessibility: semantic elements, labels for every control, visible focus, keyboard support for dialogs
   and the viewer, `aria-live` for async status. Show work in progress with BaseButton's `loading` (keeps focus,
   ignores presses), never by disabling the button: a focused button that becomes disabled drops focus on the page.
+- Navigation moves focus to the new page's `[data-page-title]`, or for a link to a section (`#archive-health`) to that
+  section's heading when it has `tabindex="-1"`, always with `preventScroll` (the router's `scrollBehavior` places
+  the page and applies the section's CSS `scroll-margin-top`, which `window.scrollTo` ignores). A route whose hash
+  carries data (the invite token) sets `meta.secretHash`, so it is never looked up or handed to Vue Router.
 - Phones are first-class (`e2e/mobile.spec.ts`, 390px touch screen): no page may scroll sideways (wide tables
   get a card layout below `sm`); touch screens get 44px tap targets and 16px text in inputs (iOS zooms into
   smaller text) through `pointer-coarse:` (BaseButton does it); the photo viewer is full screen unless the screen
@@ -57,4 +61,6 @@ feature components; `src/components` shared UI; `src/composables` reusable logic
   the tile behind the viewer is current without reloading the list; a new kind of photo list must be added there.
   A random pick (`useRandomPhotosQuery`) changes only when the person asks: its keys live outside `photoKeys.all`,
   so refreshing the library never replaces it.
+- Admin-only data on every page (the archive health banner, `ArchiveHealthBanner.vue`) is fetched only when
+  `isAdmin` (`enabled`), never for members; E2E answers `/api/jobs/archive-health` healthy by default (`fixtures.ts`).
 - `.npmrc` sets `ignore-scripts=true`: dependencies never run install scripts.

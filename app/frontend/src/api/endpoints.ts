@@ -1,6 +1,7 @@
 import { apiFetch } from './http'
 import type {
   AlbumSummary,
+  ArchiveHealth,
   DownloadResponse,
   GalleryPeriod,
   GallerySort,
@@ -126,6 +127,12 @@ export const api = {
 
   jobs: (signal?: AbortSignal) => apiFetch<JobResponse[]>('/api/jobs', { signal }),
   overview: (signal?: AbortSignal) => apiFetch<LibraryOverview>('/api/jobs/overview', { signal }),
+  archiveHealth: (signal?: AbortSignal) =>
+    apiFetch<ArchiveHealth>('/api/jobs/archive-health', { signal }),
+  keepArchivedFile: (photoId: string) =>
+    apiFetch<void>(`/api/jobs/archive-health/${encodeURIComponent(photoId)}/keep`, {
+      method: 'POST',
+    }),
   startJob: (kind: JobKind, force = false) =>
     apiFetch<JobResponse>('/api/jobs', { method: 'POST', body: { kind, force } }),
   cancelJob: (id: string) =>

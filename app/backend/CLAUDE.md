@@ -24,7 +24,7 @@ never read or print it).
 | `PhotoManager.Data` | EF Core 10 model, migrations | Enums stored as strings; snake_case; `xmin` concurrency |
 | `PhotoManager.Infrastructure` | Azure/Wasabi/Gemini/Temporal clients, options, imaging, telemetry | Library: `ConfigureAwait(false)` everywhere |
 | `PhotoManager.Api` | Web tier: auth, endpoints, SPA hosting | Must never receive `Crypto:ArchivePassword` |
-| `PhotoManager.Worker` | Temporal workers (4 task queues), activities, workflows, nightly schedule | Holds the archive password |
+| `PhotoManager.Worker` | Temporal workers (4 task queues), activities, workflows, nightly schedules | Holds the archive password |
 | `PhotoManager.Migrator` | Applies migrations and database grants (Container Apps Job) | Update `RoleProvisioner` for new tables, and its web-editable photo columns when the web tier must update a new one (the API tests run as that role) |
 | `PhotoManager.Cli` | `photo-crypt` offline tool | Secrets from env vars or hidden prompt, never args |
 
@@ -48,7 +48,10 @@ never read or print it).
   idempotent behaviour, and permanent failures translated via `ActivityErrors.Permanent(...)` (non-retryable).
 - Changing a workflow's command sequence breaks running executions: use `Workflow.Patched("id")` or make sure
   no executions are open. Keep continue-as-new boundaries for long loops.
-- Workflow ids come from `WorkflowIds` (deterministic, domain-derived); task queues from `TaskQueues`.
+- Workflow ids come from `WorkflowIds` (deterministic, domain-derived); task queues from `TaskQueues`. A Temporal
+  Schedule appends the scheduled time to the ID of each workflow it starts, so a singleton that both a schedule and
+  the API start must be started by the schedule through a launcher that uses the fixed ID (as
+  `NightlyArchiveCheckWorkflow` does); overlap = skip only keeps scheduled runs apart.
 
 ## Data rules
 
@@ -74,10 +77,21 @@ never read or print it).
 - Anything that records state and then starts a workflow must undo that state if Temporal is unreachable
   (`TemporalUnavailable`), or the row stays "pending" forever. `PhotoWorkflowClient` starts are deliberately not
   cancellable by the request (a closed tab must not abandon a start halfway); they time out instead.
+- The archive health check (docs/adr/0015, `CheckArchiveWorkflow`, `ArchiveCheckActivities`) only reads and hashes
+  originals and records results in `archive_checks` (workers write, the web tier only reads); it never changes a
+  photo's status. What an original must contain is `archive_checks.sha256` once set (the re-index hands a replaced
+  file's hash over before clearing `photos.sha256`; only an admin's `KeepArchiveFile` changes it), never re-derived
+  from `photos.sha256`. Its pace and daily limit live in `ArchiveChecks` (Core), shared with the API's report. The limit
+  counts reads, not photos: `CheckArchivedPhoto` records every attempt in `archive_check_reads` (append-only for
+  workers, no web access) and refuses reads beyond it itself. Limits on what workers do for the web tier belong in
+  the activity that does it, counted from worker-only data: workflow input is not trusted, because anyone who can
+  start workflows (the web tier included) can forge it.
 - The web tier's database role may update only `RoleProvisioner.WebEditablePhotoColumns` on `photos`; where a photo
   is archived, its encryption, hash and owner are written by workers only. Workers decrypt an archive object only
   if `ArchiveObjectKeys.BelongsTo` the photo, and ingest activities verify staged content against the inspected
-  hash. Job cancels always target a recorded run id, never a bare (reused) workflow id.
+  hash. `PlaintextLoader.OpenArchivedAsync` refuses a v2 file whose sealed photo id is not the photo's
+  (`ArchiveFileMismatchException`): bucket write access alone can copy one valid file over another. Job cancels
+  always target a recorded run id, never a bare (reused) workflow id.
 
 ## Crypto rules
 

@@ -81,6 +81,14 @@ internal static class ActivityProfiles
         RetryPolicy = Retry(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(2), 3),
     };
 
+    /// <summary>Read one original back from the archive, decrypt and hash it; heartbeats every 16 MB.</summary>
+    public static ActivityOptions ArchiveCheck() => new()
+    {
+        StartToCloseTimeout = TimeSpan.FromMinutes(30),
+        HeartbeatTimeout = TimeSpan.FromMinutes(2),
+        RetryPolicy = Retry(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(2), 5),
+    };
+
     /// <summary>List and index one bucket page.</summary>
     public static ActivityOptions IndexPage() => new()
     {

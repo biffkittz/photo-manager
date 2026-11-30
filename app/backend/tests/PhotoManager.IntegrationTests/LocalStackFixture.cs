@@ -60,6 +60,7 @@ public sealed class LocalStackFixture : IAsyncLifetime
             ["Crypto:ArchivePassword"] = ArchivePassword,
             ["Gemini:UseFake"] = "true",
             ["Worker:NightlyReindexEnabled"] = "false",
+            ["Worker:NightlyArchiveCheckEnabled"] = "false",
         };
 
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });

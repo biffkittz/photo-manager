@@ -1,6 +1,15 @@
 import { nextTick } from 'vue'
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+
+/**
+ * The section of the page a hash names (/actions#archive-health), if it is on the page. Hashes that carry data
+ * (`meta.secretHash`, an invite's token) never name one.
+ */
+export function sectionOf(to: RouteLocationNormalized): HTMLElement | null {
+  if (!to.hash || to.meta.secretHash) return null
+  return document.getElementById(to.hash.slice(1))
+}
 
 /**
  * Routes are code-split (dynamic imports) so each view's code loads on first visit. The photo viewer is a
@@ -23,7 +32,7 @@ export const router = createRouter({
       path: '/invite',
       name: 'invite',
       component: () => import('@/features/auth/InviteView.vue'),
-      meta: { public: true, title: 'Invitation' },
+      meta: { public: true, title: 'Invitation', secretHash: true },
     },
     {
       path: '/gallery',
@@ -110,8 +119,17 @@ export const router = createRouter({
       meta: { public: true, title: 'Not found' },
     },
   ],
-  scrollBehavior: (to, from, saved) =>
-    to.meta.viewer || from.meta.viewer ? false : (saved ?? { top: 0 }),
+  scrollBehavior: (to, from, saved) => {
+    if (to.meta.viewer || from.meta.viewer) return false
+    if (saved) return saved
+
+    // Vue Router scrolls with window.scrollTo, which ignores CSS scroll-margin: the section's own margin is applied
+    // here, so it does not end up flush against the top of the screen.
+    const section = sectionOf(to)
+    return section
+      ? { el: section, top: parseFloat(getComputedStyle(section).scrollMarginTop) || 0 }
+      : { top: 0 }
+  },
 })
 
 router.beforeEach(async (to) => {
@@ -152,8 +170,15 @@ router.afterEach(async (to, from) => {
   // Move focus to the new page's heading so screen-reader and keyboard users land on the new content
   // (opening/closing the photo viewer manages focus itself). Not when only the query or hash changed on the
   // same page: the gallery search writes ?q= as you type, and focus must stay in the search box.
+  // A link to a section (the banner's "See Archive health") lands on that section's heading when it can take focus.
+  // Focusing never scrolls: scrollBehavior has placed the page, and focusing the title at the top would leave a
+  // keyboard or screen-reader user above the section they asked for.
   if (from.matched.length > 0 && to.path !== from.path && !to.meta.viewer && !from.meta.viewer) {
     await nextTick()
-    document.querySelector<HTMLElement>('[data-page-title]')?.focus()
+    const section = sectionOf(to)
+    const target = section?.hasAttribute('tabindex')
+      ? section
+      : document.querySelector<HTMLElement>('[data-page-title]')
+    target?.focus({ preventScroll: true })
   }
 })

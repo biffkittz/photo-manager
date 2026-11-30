@@ -36,6 +36,18 @@ public sealed class WorkerOptions
     /// <summary>Gets or sets the cron expression (UTC) of the nightly re-index. Default 09:00 UTC = 03:00 US Central.</summary>
     public string NightlyReindexCron { get; set; } = "0 9 * * *";
 
+    /// <summary>
+    /// Gets or sets a value indicating whether the worker registers the nightly archive health check Temporal Schedule
+    /// (docs/adr/0015-archive-health-check.md).
+    /// </summary>
+    public bool NightlyArchiveCheckEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the cron expression (UTC) of the nightly archive health check. Default 11:00 UTC = 05:00 US Central,
+    /// two hours after the re-index.
+    /// </summary>
+    public string NightlyArchiveCheckCron { get; set; } = "0 11 * * *";
+
     /// <summary>Gets or sets where archive ciphertext is staged before upload (defaults to the OS temp directory).</summary>
     public string? TempDirectory { get; set; }
 
@@ -54,4 +66,13 @@ public sealed class WorkerOptions
     /// decrypted for it (docs/adr/0001-split-keys.md).
     /// </summary>
     public int MaxDownloadPhotosPerDay { get; set; } = 2000;
+
+    /// <summary>
+    /// Gets or sets the most reads of originals the archive health check makes in any 24 hours, whatever the library's
+    /// size. The check paces itself at three nightly shares a day (docs/adr/0015-archive-health-check.md); this fixed
+    /// ceiling stops photo rows added by a compromised web tier from raising that, so it bounds archive reads the same
+    /// way <see cref="MaxDownloadPhotosPerDay"/> bounds downloads. Three shares exceed the default once the library
+    /// passes about 60,000 photos (and the nightly share alone at 180,000): raise it then.
+    /// </summary>
+    public int MaxArchiveCheckReadsPerDay { get; set; } = 2000;
 }

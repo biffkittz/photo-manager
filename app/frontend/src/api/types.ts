@@ -7,7 +7,8 @@ export type ProcessingState = 'NotStarted' | 'Pending' | 'Ready' | 'Failed' | 'U
 export type PhotoStatus = 'Queued' | 'Processing' | 'Ready' | 'Failed' | 'Duplicate' | 'Missing'
 export type DescriptionSource = 'Gemini' | 'User'
 export type DownloadStatus = 'Pending' | 'Ready' | 'Failed'
-export type JobKind = 'ReindexArchive' | 'BackfillRenditions' | 'BackfillDescriptions'
+export type JobKind =
+  'ReindexArchive' | 'BackfillRenditions' | 'BackfillDescriptions' | 'CheckArchive'
 export type JobStatus = 'Queued' | 'Running' | 'Completed' | 'Failed' | 'Cancelled'
 export type Role = 'Admin' | 'Member'
 export type GallerySort = 'uploaded' | 'taken'
@@ -191,6 +192,41 @@ export interface LibraryOverview {
   missingDescriptions: number
   failedUploads: number
   missingFromArchive: number
+}
+
+/** What the archive health check found when it last read a photo's original back from the archive. */
+export type ArchiveCheckResult = 'Intact' | 'Missing' | 'Unreadable' | 'Changed'
+
+/** A library photo whose latest archive health check found a problem with its original. */
+export interface ArchiveProblem {
+  id: string
+  fileName: string
+  result: Exclude<ArchiveCheckResult, 'Intact'>
+  checkedAt: string
+  /** When it was last found intact, if ever. */
+  intactAt: string | null
+  /**
+   * A legacy (protect.ps1) original found changed: if an admin replaced it on purpose, the new file can be kept. v2
+   * files are sealed to their photo, so a changed one is always the wrong file and can only be restored.
+   */
+  canKeep: boolean
+}
+
+/** The archive health report on the Actions page (admins only). */
+export interface ArchiveHealth {
+  /** Library photos, each with an original in the archive. */
+  photos: number
+  /** Library photos whose original has been read back and checked at least once. */
+  checkedPhotos: number
+  /** Library photos whose latest check found a problem. */
+  problems: number
+  lastCheckedAt: string | null
+  /** Every original was read back at or after this time; null while some were never checked. */
+  allCheckedSince: string | null
+  /** Days a full pass over the library takes. */
+  cycleDays: number
+  /** Most recently checked first, at most 50. */
+  problemPhotos: ArchiveProblem[]
 }
 
 /** RFC 9457 problem details returned by the API for errors. */

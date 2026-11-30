@@ -6,12 +6,17 @@ namespace PhotoManager.Migrator;
 /// <summary>
 /// Creates PostgreSQL roles for the app's managed identities and grants least privilege. Neither tier may
 /// DELETE anything or alter the schema; the web tier can only append to the audit trail and cannot read it back;
-/// the workers cannot touch it, nor the family members and albums, which only the web tier uses. Only the migrator
-/// identity (the server's Entra administrator) owns the tables.
+/// the workers cannot touch it, nor the family members and albums, which only the web tier uses. The archive health
+/// checks are the workers' alone to write; the web tier only reads them, and cannot even read the ledger of archive
+/// reads their daily limit is counted from, which is append-only for the workers. Only the migrator identity (the
+/// server's Entra administrator) owns the tables.
 /// </summary>
 public static partial class RoleProvisioner
 {
-    private static readonly string[] DataTables = ["photos", "maintenance_jobs", "prepared_downloads"];
+    private static readonly string[] DataTables = ["photos", "maintenance_jobs", "prepared_downloads", "archive_checks"];
+
+    // Append-only for the workers, invisible to the web tier: the archive health check's daily limit is counted from it.
+    private const string ArchiveCheckReads = "archive_check_reads";
 
     /// <summary>
     /// The only photo columns the web tier may change: upload status (start failures and retries), descriptions and
@@ -69,7 +74,7 @@ public static partial class RoleProvisioner
             // table privilege also revokes the matching column privileges.)
             var statements = new List<string>
             {
-                $"REVOKE ALL ON {string.Join(", ", DataTables)}, audit_events, family_members, albums, album_photos FROM {quotedRole}",
+                $"REVOKE ALL ON {string.Join(", ", DataTables)}, {ArchiveCheckReads}, audit_events, family_members, albums, album_photos FROM {quotedRole}",
                 $"GRANT CONNECT ON DATABASE \"{databaseName}\" TO {quotedRole}",
                 $"GRANT USAGE ON SCHEMA public TO {quotedRole}",
                 $"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {quotedRole}",
@@ -101,11 +106,16 @@ public static partial class RoleProvisioner
                     // the generated id back (INSERT ... RETURNING id), but past events stay unreadable.
                     $"GRANT INSERT ON audit_events TO {quotedRole}",
                     $"GRANT SELECT (id) ON audit_events TO {quotedRole}",
+
+                    // Archive health checks (Actions page): read only. Their results are written by the workers alone,
+                    // and the ledger of reads that bounds how fast the archive is read back is not the web tier's at all.
+                    $"GRANT SELECT ON archive_checks TO {quotedRole}",
                 ]);
             }
             else
             {
                 statements.Add($"GRANT SELECT, INSERT, UPDATE ON {string.Join(", ", DataTables)} TO {quotedRole}");
+                statements.Add($"GRANT SELECT, INSERT ON {ArchiveCheckReads} TO {quotedRole}");
             }
 
             await using var appConnection = await appDataSource.OpenConnectionAsync(cancellationToken);

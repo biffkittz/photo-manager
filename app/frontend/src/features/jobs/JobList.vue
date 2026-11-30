@@ -11,6 +11,7 @@ const kindLabels: Record<JobKind, string> = {
   ReindexArchive: 'Re-index archive',
   BackfillRenditions: 'Generate thumbnails',
   BackfillDescriptions: 'Generate descriptions',
+  CheckArchive: 'Check archive',
 }
 const tones: Record<JobStatus, 'neutral' | 'info' | 'success' | 'danger'> = {
   Queued: 'neutral',

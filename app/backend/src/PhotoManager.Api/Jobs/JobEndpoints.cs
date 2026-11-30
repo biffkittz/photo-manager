@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using PhotoManager.Api.Audit;
 using PhotoManager.Api.Auth;
 using PhotoManager.Api.Contracts;
 using PhotoManager.Api.Security;
+using PhotoManager.Core.Crypto;
 using PhotoManager.Core.Domain;
 using PhotoManager.Core.Workflows;
 using PhotoManager.Data;
@@ -12,9 +14,15 @@ using Temporalio.Exceptions;
 
 namespace PhotoManager.Api.Jobs;
 
-/// <summary>Maintenance actions (admin only): re-index the archive and backfill renditions/descriptions.</summary>
+/// <summary>
+/// Maintenance actions (admin only): re-index the archive, backfill renditions/descriptions, check the archive, the
+/// archive health report, and keeping a replaced legacy original.
+/// </summary>
 public static class JobEndpoints
 {
+    /// <summary>The most problem photos the archive health report lists.</summary>
+    private const int MaxProblemsListed = 50;
+
     /// <summary>Maps <c>/api/jobs/*</c>.</summary>
     /// <param name="api">The /api route group.</param>
     /// <returns>The same group.</returns>
@@ -24,6 +32,8 @@ public static class JobEndpoints
         var jobs = api.MapGroup("/jobs").RequireAuthorization(PhotoRoles.AdminPolicy);
         jobs.MapGet("/", ListAsync);
         jobs.MapGet("/overview", OverviewAsync);
+        jobs.MapGet("/archive-health", ArchiveHealthAsync);
+        jobs.MapPost("/archive-health/{photoId:guid}/keep", KeepArchivedFileAsync);
         jobs.MapPost("/", StartAsync);
         jobs.MapPost("/{id:guid}/cancel", CancelAsync);
         return api;
@@ -50,12 +60,93 @@ public static class JobEndpoints
             await db.Photos.CountAsync(p => p.Status == PhotoStatus.Missing, ct)));
     }
 
+    /// <summary>
+    /// What the archive health check knows about the library's originals: how many were checked, since when every one
+    /// has been, and each photo whose latest check found a problem (newest first, at most <see cref="MaxProblemsListed"/>).
+    /// </summary>
+    private static async Task<IResult> ArchiveHealthAsync(PhotoDbContext db, CancellationToken ct)
+    {
+        var library = db.Photos.AsNoTracking().Where(p => p.Status == PhotoStatus.Ready && p.ArchiveKey != null);
+
+        // Rows without a check yet only hold the content a replaced file must have (handed over by a re-index).
+        var checks = db.ArchiveChecks.AsNoTracking().Where(c => c.CheckedAt != null && library.Any(p => p.Id == c.PhotoId));
+        var problems = checks.Where(c => c.Result != ArchiveCheckResult.Intact);
+
+        var photos = await library.CountAsync(ct);
+        var checkedPhotos = await checks.CountAsync(ct);
+        var lastCheckedAt = await checks.MaxAsync(c => c.CheckedAt, ct);
+        var oldestCheckAt = await checks.MinAsync(c => c.CheckedAt, ct);
+        var problemPhotos = await problems
+            .OrderByDescending(c => c.CheckedAt)
+            .ThenBy(c => c.PhotoId)
+            .Take(MaxProblemsListed)
+            .Select(c => new ArchiveProblem(
+                c.PhotoId,
+                c.Photo.FileName,
+                c.Result!.Value,
+                c.CheckedAt!.Value,
+                c.IntactAt,
+                c.Result == ArchiveCheckResult.Changed && c.FoundSha256 != null && c.Photo.EncryptionFormat == EncryptionFormat.LegacyV1))
+            .ToListAsync(ct);
+
+        return TypedResults.Ok(new ArchiveHealth(
+            photos,
+            checkedPhotos,
+            await problems.CountAsync(ct),
+            lastCheckedAt,
+            checkedPhotos == photos && photos > 0 ? oldestCheckAt : null,
+            (int)ArchiveChecks.Cycle.TotalDays,
+            problemPhotos));
+    }
+
+    /// <summary>
+    /// Keeps a replaced legacy original: the content its latest check found becomes what it must be (for a file an admin
+    /// replaced on purpose, for example with protect.ps1). The web tier cannot write check results, so a worker records
+    /// the decision, checking again that the photo may be kept; this waits for it.
+    /// </summary>
+    private static async Task<IResult> KeepArchivedFileAsync(Guid photoId, HttpContext http, PhotoDbContext db, PhotoWorkflowClient workflows, AuditLog audit, CancellationToken ct)
+    {
+        var keepable = await db.ArchiveChecks.AsNoTracking().AnyAsync(
+            c => c.PhotoId == photoId
+                && c.Result == ArchiveCheckResult.Changed
+                && c.FoundSha256 != null
+                && c.Photo.Status == PhotoStatus.Ready
+                && c.Photo.EncryptionFormat == EncryptionFormat.LegacyV1,
+            ct);
+        if (!keepable)
+        {
+            return NotKeepable();
+        }
+
+        try
+        {
+            // Not tied to this request: the decision is recorded by the worker, and a closed tab must not cut it short.
+            await workflows.KeepArchivedFileAsync(photoId, http.User.Login());
+        }
+        catch (WorkflowFailedException)
+        {
+            // The worker refused: the photo changed since the page was loaded (checked again, or no longer in the library).
+            return NotKeepable();
+        }
+        catch (Exception ex) when (TemporalUnavailable.Matches(ex))
+        {
+            return TemporalUnavailable.Problem();
+        }
+
+        await audit.WriteAsync("archive.keep", photoId.ToString(), null);
+        return TypedResults.NoContent();
+    }
+
+    private static ProblemHttpResult NotKeepable() =>
+        TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Only a legacy original whose latest check found it changed can be kept. Reload the page to see its current state.");
+
     private static async Task<IResult> StartAsync(StartJobRequest request, HttpContext http, PhotoDbContext db, PhotoWorkflowClient workflows, AuditLog audit, TimeProvider time, CancellationToken ct)
     {
         var workflowId = request.Kind switch
         {
             JobKind.ReindexArchive => WorkflowIds.ReindexArchive,
             JobKind.BackfillRenditions or JobKind.BackfillDescriptions => WorkflowIds.Backfill(request.Kind),
+            JobKind.CheckArchive => WorkflowIds.CheckArchive,
             _ => null,
         };
         if (workflowId is null)
@@ -80,9 +171,12 @@ public static class JobEndpoints
         {
             // Not tied to this request (see PhotoWorkflowClient): once the row exists, a closed browser tab must not
             // abandon the start halfway and leave a "Queued" job behind.
-            runId = request.Kind == JobKind.ReindexArchive
-                ? await workflows.StartReindexAsync(job.Id, force)
-                : await workflows.StartBackfillAsync(job.Id, request.Kind);
+            runId = request.Kind switch
+            {
+                JobKind.ReindexArchive => await workflows.StartReindexAsync(job.Id, force),
+                JobKind.CheckArchive => await workflows.StartArchiveCheckAsync(job.Id),
+                _ => await workflows.StartBackfillAsync(job.Id, request.Kind),
+            };
         }
         catch (WorkflowAlreadyStartedException)
         {

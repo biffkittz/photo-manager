@@ -34,6 +34,12 @@ public sealed class PhotoDbContext(DbContextOptions<PhotoDbContext> options, Tim
     /// <summary>Gets which photos are in which album (removed ones included, see <see cref="AlbumPhoto.RemovedAt"/>).</summary>
     public DbSet<AlbumPhoto> AlbumPhotos => Set<AlbumPhoto>();
 
+    /// <summary>Gets the latest archive health check of each photo that has been checked.</summary>
+    public DbSet<ArchiveCheck> ArchiveChecks => Set<ArchiveCheck>();
+
+    /// <summary>Gets every read of an original by the archive health check (its daily limit is counted from these).</summary>
+    public DbSet<ArchiveCheckRead> ArchiveCheckReads => Set<ArchiveCheckRead>();
+
     /// <inheritdoc />
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -62,6 +68,7 @@ public sealed class PhotoDbContext(DbContextOptions<PhotoDbContext> options, Tim
         configurationBuilder.Properties<JobStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<DownloadStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<EncryptionFormat>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<ArchiveCheckResult>().HaveConversion<string>().HaveMaxLength(32);
     }
 
     /// <inheritdoc />

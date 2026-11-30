@@ -62,6 +62,7 @@ close them again:
 | Re-index archive | Imports objects added outside the app, refreshes changed objects, marks vanished ones `Missing` | Nightly via Temporal Schedule `nightly-reindex` (09:00 UTC); manually after bulk `protect.ps1` runs |
 | Generate missing thumbnails | Decrypts archived photos on the workers and creates renditions; also records dimensions, capture date and content hash for legacy photos, and hides byte-identical copies (see [Duplicates](#duplicates)) | After the first re-index; failed photos can be retried by running it again |
 | Generate missing descriptions | Gemini descriptions for photos without one. Never replaces a description someone wrote by hand | Optional; consumes Gemini quota (roughly one photo per second across workers, about 80 s each) |
+| Check archive | Reads the next share of originals back from Wasabi, decrypts them and compares them with their recorded content (see [Archive health](#archive-health)) | Nightly via Temporal Schedule `nightly-archive-check` (11:00 UTC; skipped while a check started by hand is still running, and a check cannot be started by hand while the nightly one runs); manually after restoring files in the bucket |
 
 Jobs can be cancelled from the Actions page. Progress is visible there and in the Temporal UI. A job whose
 start never reached Temporal (it shows "Queued" with no run) is simply closed by a cancel; a cancel is never
@@ -77,6 +78,56 @@ instead. `Missing` is reversible: the next scan that sees the object restores th
 
 After deliberately deleting many files from the bucket, start **Re-index archive** with **Mark missing even if
 many** ticked. The nightly schedule never forces.
+
+## Archive health
+
+Every night the workers read a share of the originals back from the archive, decrypt each one completely and
+compare it with the content recorded when it was archived ([ADR 0015](adr/0015-archive-health-check.md)). Every
+original is checked once every 90 days: 1/90 of the library a night, at least 25 photos. Photos with a problem
+are checked again every night, ahead of everything else. The **Archive health** section of the Actions page says
+how far the check has got and lists each photo whose latest check failed. Admins also see a banner on every other
+page until those photos pass again. Each problem is logged by the worker as a warning (`Archive check: the
+original of photo ... is Missing|Unreadable|Changed`).
+
+| Result | Meaning | What to do |
+|---|---|---|
+| Missing | The object is not in the bucket | Restore it from the bucket's version history (Wasabi console: show versions, restore the latest version that is not a delete marker), or re-upload the photo. A re-index also marks the photo `Missing` |
+| Unreadable | The object no longer decrypts: damaged, truncated, or encrypted with a password the workers do not have | If many photos are unreadable at once, check the worker's archive password (`Crypto--ArchivePassword` in the worker Key Vault) before touching the bucket. Otherwise restore an earlier version of the object |
+| Changed | The object decrypts, but its content is not the photo that was archived. For a v2 file, it is another photo's file (or not sealed to this one), and downloads and thumbnails of the photo refuse it | Restore an earlier version. A legacy file you replaced on purpose with different content (for example re-uploaded by `protect.ps1`) can be kept instead: **Keep the new file** next to it on the Actions page. A worker then records its content as what the photo must be, and the next **Generate missing thumbnails** remakes its thumbnails. A re-upload of the same photo needs nothing: its content is unchanged. Do not keep a file you did not replace yourself |
+
+A check that cannot read six photos in a row stops and shows as failed on the Actions page (*Archive check
+stopped: 6 photos in a row could not be read, so the archive may be unavailable*). Check Wasabi's status and the
+worker's logs, then start **Check archive** again or wait for the next night. The photos it could not check stay
+due; nothing is recorded for them.
+
+After restoring objects, start **Check archive** on the Actions page (problem photos come first) or wait for the
+next night. Photos that pass leave the list. To try a restored version offline first, download it and run
+`photo-crypt decrypt` ([encryption](encryption.md#offline-tool)).
+
+The workers read at most three nights' worth of originals in any 24 hours (the nightly run plus two started from
+the Actions page), and never more than **2,000** (`Worker:MaxArchiveCheckReadsPerDay`), however large the library
+looks. Every read counts, including retries and reading the same photo again. A **Check archive** with nothing
+left of the limit says so in its summary and reads nothing, and a check that reaches the limit part-way stops
+there. The worker records each read in `archive_check_reads` before it happens and refuses reads beyond the limit
+itself (warning `Archive check: read of photo ... refused`). Only the workers can add rows to that table, and no
+one but the migrator can change or delete them. An archive outage still uses up reads, because each retry counts:
+after a night of outages, the next night's check may read less or nothing. Reads amount to about a third of the
+archive a month; Wasabi egress up to the amount stored is free under its policy as we understand it. Three nights'
+worth exceeds 2,000 reads once the library passes about 60,000 photos: raise
+`Worker__MaxArchiveCheckReadsPerDay` then. To stop the nightly check, set
+`Worker__NightlyArchiveCheckEnabled=false` on the worker app (the Temporal Schedule stays until deleted in the
+Temporal UI). To move it, set `Worker__NightlyArchiveCheckCron`.
+
+To list problems directly (break-glass database access, below):
+
+```sql
+SELECT p.file_name, p.archive_key, c.result, c.checked_at, c.intact_at
+FROM archive_checks c JOIN photos p ON p.id = c.photo_id
+WHERE c.result <> 'Intact' AND p.status = 'Ready' ORDER BY c.checked_at DESC;
+
+-- Reads of originals in the last 24 hours (what the daily limit counts):
+SELECT count(*) FROM archive_check_reads WHERE read_at > now() - interval '1 day';
+```
 
 ## Duplicates
 
@@ -275,7 +326,8 @@ would delete. `registry_cleanup_enabled = false` removes the task.
 Suggested alerts (Temporal worker alerting guidance): pollers at zero for 5 minutes; activity
 schedule-to-start p99 above 30 minutes; workflow task failures (non-determinism); any `auth.denied` burst;
 Key Vault secret reads by an unexpected identity; 5xx rate on the web app; any `refused: ... photos were prepared
-in the last 24 hours` warning from the worker (the daily download limit was reached).
+in the last 24 hours` warning from the worker (the daily download limit was reached); any `Archive check:`
+warning from the worker (an original failed the [archive health check](#archive-health)).
 
 ### Why did an activity fail?
 
