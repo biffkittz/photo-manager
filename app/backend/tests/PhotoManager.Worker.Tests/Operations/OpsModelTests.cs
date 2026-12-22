@@ -96,7 +96,7 @@ public sealed class OpsModelTests
     }
 
     [Fact]
-    public async Task Claude_sends_tools_fallbacks_and_caching_and_returns_thinking_unchanged()
+    public async Task Claude_uses_the_ga_messages_api_and_returns_thinking_unchanged()
     {
         var handler = new RecordingHandler()
             .Respond("""{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"thinking","thinking":"","signature":"sig-1"},{"type":"tool_use","id":"toolu_1","name":"search_logs","input":{"app":"worker"}}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":1000,"output_tokens":50,"cache_creation_input_tokens":0,"cache_read_input_tokens":200}}""")
@@ -114,8 +114,9 @@ public sealed class OpsModelTests
         Assert.Equal("auto", body.GetProperty("tool_choice").GetProperty("type").GetString());
         Assert.Equal("high", body.GetProperty("output_config").GetProperty("effort").GetString());
         Assert.Equal("ephemeral", body.GetProperty("cache_control").GetProperty("type").GetString());
-        Assert.True(body.TryGetProperty("fallbacks", out _));
-        Assert.Contains("server-side-fallback-2026-07-01", handler.Requests[0].Headers["anthropic-beta"], StringComparison.Ordinal);
+        Assert.False(body.TryGetProperty("fallbacks", out _));
+        Assert.False(handler.Requests[0].Headers.ContainsKey("anthropic-beta"));
+        Assert.DoesNotContain("beta=true", handler.Requests[0].Uri.ToString(), StringComparison.Ordinal);
         Assert.False(body.TryGetProperty("temperature", out _));
         Assert.False(body.TryGetProperty("thinking", out _)); // always on for this model; effort controls depth
 
@@ -131,6 +132,51 @@ public sealed class OpsModelTests
         Assert.Equal(("tool_result", "toolu_1"), (result.GetProperty("type").GetString(), result.GetProperty("tool_use_id").GetString()));
         Assert.Equal("none", next.GetProperty("tool_choice").GetProperty("type").GetString());
         Assert.Equal("json_schema", next.GetProperty("output_config").GetProperty("format").GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task Claude_omits_tools_and_tool_choice_on_report_turns_without_tool_history()
+    {
+        var handler = new RecordingHandler()
+            .Respond("""{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"{\"overall\":\"healthy\",\"summary\":\"ok\",\"reviews\":[],\"additionalFindings\":[]}"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":500,"output_tokens":20}}""");
+        using var http = new HttpClient(handler);
+        using var model = new ClaudeOpsModel(Options(), http);
+
+        await model.TurnAsync(new OpsModelRequest("system", "[]", "write report", [], Tools, AllowTools: false, OpsReportParser.SecondOpinionSchema), Ct);
+
+        var body = JsonElement.Parse(handler.Requests[0].Body);
+        Assert.False(body.TryGetProperty("tools", out _));
+        Assert.False(body.TryGetProperty("tool_choice", out _));
+        Assert.Equal("json_schema", body.GetProperty("output_config").GetProperty("format").GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task Claude_surfaces_safe_error_type_and_logs_api_message_on_400()
+    {
+        var handler = new RecordingHandler().Respond("""{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}""", HttpStatusCode.BadRequest);
+        var logger = new RecordingLogger<ClaudeOpsModel>();
+        using var http = new HttpClient(handler);
+        using var model = new ClaudeOpsModel(Options(), http, logger);
+
+        var ex = await Assert.ThrowsAsync<OpsModelException>(() => model.TurnAsync(new OpsModelRequest("s", "[]", "u", [], Tools, true, null), Ct));
+
+        Assert.False(ex.Transient);
+        Assert.Contains("credit balance too low", ex.Message, StringComparison.Ordinal);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Contains("invalid_request_error", entry, StringComparison.Ordinal);
+        Assert.Contains("Your credit balance is too low", entry, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Claude_rejects_an_empty_assistant_response()
+    {
+        var handler = new RecordingHandler().Respond("""{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":0}}""");
+        using var http = new HttpClient(handler);
+        using var model = new ClaudeOpsModel(Options(), http);
+
+        var ex = await Assert.ThrowsAsync<OpsModelException>(() => model.TurnAsync(new OpsModelRequest("s", "[]", "u", [], Tools, true, null), Ct));
+        Assert.False(ex.Transient);
+        Assert.Contains("empty answer", ex.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -158,5 +204,18 @@ public sealed class OpsModelTests
 
         var ex = await Assert.ThrowsAsync<OpsModelException>(() => model.TurnAsync(new OpsModelRequest("s", "[]", "u", [], Tools, true, null), Ct));
         Assert.False(ex.Transient);
+    }
+
+    private sealed class RecordingLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+    {
+        public List<string> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add(formatter(state, exception));
     }
 }

@@ -77,10 +77,12 @@ trace, console output, metrics, revisions, Resource Health, the activity log, fa
 
 - Gemini (`gemini-4-neon`) through Google's Gen AI SDK, with manual function calling. Its answers are kept as they
   came, thought signatures included.
-- Claude (`claude-opus-5-5`) through Anthropic's C# SDK (Messages API):
+- Claude (`claude-opus-5-5`) through Anthropic's C# SDK (GA Messages API):
   - adaptive thinking is always on, at effort `high`;
-  - structured output writes the report, prompt caching is on, and so is the server-side refusal fallback;
-  - thinking blocks go back to the model unchanged.
+  - structured output writes the report, and top-level prompt caching is on;
+  - thinking blocks go back to the model unchanged;
+  - tools and `tool_choice` are omitted on report turns when no tool calls occurred in the conversation;
+  - API errors log the provider's error type, code, request id, and redacted message to the worker logs.
 - Both SDKs run with their own retries off; Temporal retries. Rate limits and outages back off, honouring
   Retry-After. A refusal, bad request or authentication failure is not retried.
 - We did not use the Claude Agent SDK: there is no official .NET version, and community ports run the Claude Code CLI
