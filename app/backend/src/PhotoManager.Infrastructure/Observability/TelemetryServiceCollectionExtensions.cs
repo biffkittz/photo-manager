@@ -2,6 +2,7 @@ using Azure.Core;
 using Azure.Monitor.OpenTelemetry.AspNetCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry.Resources;
 using PhotoManager.Infrastructure.Temporal;
 using Temporalio.Extensions.OpenTelemetry;
 
@@ -21,8 +22,12 @@ public static class TelemetryServiceCollectionExtensions
     /// Managed identity used for ingestion: Application Insights has local (key) authentication disabled, so
     /// telemetry is accepted only with an Entra token of an identity holding Monitoring Metrics Publisher.
     /// </param>
+    /// <param name="serviceName">
+    /// The OpenTelemetry service name, which Application Insights shows as the cloud role name (<c>AppRoleName</c>):
+    /// it tells the web tier's telemetry from the workers' (the operations agent filters on it, docs/adr/0016).
+    /// </param>
     /// <returns>The same service collection.</returns>
-    public static IServiceCollection AddPhotoTelemetry(this IServiceCollection services, IConfiguration configuration, TokenCredential credential)
+    public static IServiceCollection AddPhotoTelemetry(this IServiceCollection services, IConfiguration configuration, TokenCredential credential, string serviceName)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         if (string.IsNullOrWhiteSpace(configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
@@ -31,6 +36,7 @@ public static class TelemetryServiceCollectionExtensions
         }
 
         services.AddOpenTelemetry()
+            .ConfigureResource(resource => resource.AddService(serviceName))
             .UseAzureMonitor(options => options.Credential = credential)
             .WithTracing(tracing => tracing.AddSource(
                 TracingInterceptor.ClientSource.Name,

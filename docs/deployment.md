@@ -298,6 +298,8 @@ flowchart LR
   (same for the worker). Migrations are forward-only; write backwards-compatible migrations (expand, then
   contract in a later release).
 - Temporal workflow code changes must stay replay-compatible (see `app/backend/CLAUDE.md`).
+- The operations agent ships off (`ops_enabled = false`). Turn it on only after its keys and read role are in place
+  ([operations.md](operations.md#one-time-setup)); otherwise the worker refuses to start.
 - Terraform on `main`: the **plan-main** job plans with the read-only identity and puts the full plan in the run
   summary *before* the **apply** job asks for approval. Read it, then approve. The apply job plans again with the
   deploy identity and applies only if that plan makes exactly the same changes; if Azure or the state changed
@@ -314,3 +316,6 @@ Container Apps (web 0.5 vCPU min 1 + worker 1 vCPU min 1, mostly idle) ~$15-30; 
 private endpoints (2 vaults + blob) ~$22; Log Analytics/App Insights depends on volume (~$5); Key Vault and
 storage cents. The images add storage to the shared registry (see
 [operations.md](operations.md#container-registry-storage)). Temporal Cloud and Gemini are billed separately.
+The operations agent, when enabled, adds model costs: up to about $1.50 a review, usually well under $0.50, and at
+most 10 reviews a day ([operations.md](operations.md#operations-agent-operations-page-admins)). Its canary adds
+one small request a minute.

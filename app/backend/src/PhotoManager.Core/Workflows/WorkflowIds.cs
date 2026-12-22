@@ -31,6 +31,12 @@ public static class WorkflowIds
     /// </summary>
     public const string NightlyArchiveCheck = "start-nightly-archive-check";
 
+    /// <summary>
+    /// Singleton ID of the operations review workflow: one review runs at a time, and a second start while one runs is
+    /// refused (docs/adr/0016-operations-agent.md).
+    /// </summary>
+    public const string OpsReview = "ops-review";
+
     /// <summary>Gets the ingest workflow ID for a photo.</summary>
     /// <param name="photoId">The photo identifier.</param>
     /// <returns>The workflow ID.</returns>
@@ -55,6 +61,20 @@ public static class WorkflowIds
     /// <param name="photoId">The photo identifier.</param>
     /// <returns>The workflow ID.</returns>
     public static string KeepArchiveFile(Guid photoId) => Format("keep-archive-file", photoId);
+
+    /// <summary>
+    /// Gets the ID of Claude's second opinion on a review, whether the review asked for it or an admin did: Temporal runs
+    /// one execution per ID at a time, so the two never run together.
+    /// </summary>
+    /// <param name="reviewId">The review.</param>
+    /// <returns>The workflow ID.</returns>
+    public static string OpsSecondOpinion(Guid reviewId) => Format("ops-second-opinion", reviewId);
+
+    /// <summary>Gets the ID of the canary workflow for a minute: every worker replica starts the same one.</summary>
+    /// <param name="minute">The minute (UTC).</param>
+    /// <returns>The workflow ID.</returns>
+    public static string OpsCanary(DateTimeOffset minute) =>
+        string.Create(CultureInfo.InvariantCulture, $"ops-canary-{minute.UtcDateTime:yyyyMMddHHmm}");
 
     /// <summary>Gets the singleton backfill workflow ID for a job kind.</summary>
     /// <param name="kind">The backfill kind.</param>

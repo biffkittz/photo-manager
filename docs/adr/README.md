@@ -20,3 +20,4 @@ the decision, and the consequences we accepted. Superseded records stay, marked 
 | [0013](0013-shared-albums-and-timeline.md) | Shared family albums (nothing deleted), a year/month timeline that filters, and "On this day" | Accepted |
 | [0014](0014-photos-named-after-their-description.md) | Photos are named after their AI description; the name they arrived with is kept | Accepted |
 | [0015](0015-archive-health-check.md) | A nightly health check reads every original back from the archive every 90 days | Accepted |
+| [0016](0016-operations-agent.md) | An AI operations agent reviews the site's health on demand, tested with fault drills | Accepted |

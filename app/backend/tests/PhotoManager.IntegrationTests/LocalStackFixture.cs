@@ -61,6 +61,14 @@ public sealed class LocalStackFixture : IAsyncLifetime
             ["Gemini:UseFake"] = "true",
             ["Worker:NightlyReindexEnabled"] = "false",
             ["Worker:NightlyArchiveCheckEnabled"] = "false",
+
+            // The operations agent with its development stand-ins: scripted models and sample telemetry (no Azure, Gemini
+            // or Claude). The canary is called once at start, then hourly: no web tier runs here.
+            ["Ops:Enabled"] = "true",
+            ["Ops:UseFake"] = "true",
+            ["Ops:CanaryInterval"] = "01:00:00",
+            ["Ops:MaxReviewsPerDay"] = "1000",
+            ["Ops:MaxSecondOpinionsPerDay"] = "1000",
         };
 
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Development });

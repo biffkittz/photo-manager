@@ -45,3 +45,6 @@ subscription_id = "00000000-0000-0000-0000-000000000000" # az account show --que
 #   owner         = "family"
 #   "cost-center" = "personal"
 # }
+
+# Operations agent (docs/adr/0016-operations-agent.md): let the worker identity read the app resource group.
+# ops_reader = true

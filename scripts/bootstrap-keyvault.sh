@@ -9,13 +9,18 @@
 # Usage: scripts/bootstrap-keyvault.sh --web-vault <name> --worker-vault <name> [options]
 #   --rotate-web-key       Generate a new web key; the current one becomes Crypto--WebKeyPrevious
 #   --rotate-payload-key   Generate a new Temporal payload key; the current one becomes Temporal--PayloadKeyPrevious
+#   --rotate-canary-token  Generate a new shared Ops--CanaryToken in both vaults
 #   --google               Also set the Google OAuth client (optional; turns on Google sign-in for family
 #                          members invited from the People page). Without it, missing Google secrets are skipped.
+#   --ops                  Also set the operations agent's keys (optional; docs/adr/0016-operations-agent.md):
+#                          a paid-tier Gemini key, an Anthropic API key (worker vault), and a random shared
+#                          Ops--CanaryToken synced to both vaults. Without it, missing ops secrets are skipped.
 #   --update <secret>      Re-prompt for a secret that already exists; repeat it for several, or use
 #                          --update all. Secrets: Auth--GitHubClientId Auth--GitHubClientSecret
 #                          Auth--GoogleClientId Auth--GoogleClientSecret
 #                          Temporal--ApiKey (asks for the web key, then the worker key) Crypto--ArchivePassword
 #                          Archive--AccessKeyId Archive--SecretAccessKey Gemini--ApiKey
+#                          Ops--Gemini--ApiKey Ops--Claude--ApiKey
 #   -h, --help
 #
 # Values are taken from these environment variables when set, otherwise prompted for (input hidden):
@@ -29,6 +34,8 @@
 #   GITHUB_CLIENT_SECRET       GitHub OAuth app client secret                  (web)
 #   GOOGLE_CLIENT_ID           Google OAuth client id (optional, --google)     (web)
 #   GOOGLE_CLIENT_SECRET       Google OAuth client secret (optional, --google) (web)
+#   OPS_GEMINI_API_KEY         Operations agent's Gemini key (optional, --ops) (worker)
+#   OPS_CLAUDE_API_KEY         Operations agent's Anthropic key (optional, --ops) (worker)
 # Secret values are passed to az through permission-600 temporary files, never on a command line (which
 # would expose them in shell history and process listings), and are never printed. After each one the script
 # confirms how many characters it received, and offers to remove spaces or a carriage return that pasting
@@ -37,14 +44,16 @@
 # =================================================================================================
 set -euo pipefail
 
-web_vault=""; worker_vault=""; rotate_web=false; rotate_payload=false; google=false; updates=()
+web_vault=""; worker_vault=""; rotate_web=false; rotate_payload=false; rotate_canary=false; google=false; ops=false; updates=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --web-vault) web_vault="$2"; shift 2 ;;
     --worker-vault) worker_vault="$2"; shift 2 ;;
     --rotate-web-key) rotate_web=true; shift ;;
     --rotate-payload-key) rotate_payload=true; shift ;;
+    --rotate-canary-token) rotate_canary=true; shift ;;
     --google) google=true; shift ;;
+    --ops) ops=true; shift ;;
     --update) updates+=("$2"); shift 2 ;;
     -h|--help) sed -n '3,/^# =====/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
@@ -53,7 +62,7 @@ done
 [[ -n "$web_vault" && -n "$worker_vault" ]] || { echo "--web-vault and --worker-vault are required (terraform output key_vaults)." >&2; exit 1; }
 
 # A misspelled --update would otherwise silently re-prompt for nothing.
-updatable=(Auth--GitHubClientId Auth--GitHubClientSecret Auth--GoogleClientId Auth--GoogleClientSecret Temporal--ApiKey Crypto--ArchivePassword Archive--AccessKeyId Archive--SecretAccessKey Gemini--ApiKey)
+updatable=(Auth--GitHubClientId Auth--GitHubClientSecret Auth--GoogleClientId Auth--GoogleClientSecret Temporal--ApiKey Crypto--ArchivePassword Archive--AccessKeyId Archive--SecretAccessKey Gemini--ApiKey Ops--Gemini--ApiKey Ops--Claude--ApiKey)
 for name in ${updates[@]+"${updates[@]}"}; do
   [[ "$name" == all ]] && continue
   printf '%s\n' "${updatable[@]}" | grep -qxF -- "$name" \
@@ -171,10 +180,10 @@ ensure() {
   put "$vault" "$name" "$value"
 }
 
-# Like ensure, for a secret the apps can run without (Google sign-in): a missing one is only set with --google or
-# when named explicitly with --update.
+# Like ensure, for a secret the apps can run without (Google sign-in, the operations agent): a missing one is only set
+# with its option (--google, --ops) or when named explicitly with --update.
 optional() {
-  local vault="$1" name="$2" env_name="$3" label="$4" value selected=false update
+  local vault="$1" name="$2" env_name="$3" label="$4" enabled="$5" option="$6" value selected=false update
   for update in ${updates[@]+"${updates[@]}"}; do
     [[ "$update" == "$name" ]] && selected=true
   done
@@ -183,8 +192,8 @@ optional() {
       echo "  keep $vault/$name"
       return
     fi
-  elif ! $google && ! $selected; then
-    echo "  skip $vault/$name (optional; add it with --google)"
+  elif ! $enabled && ! $selected; then
+    echo "  skip $vault/$name (optional; add it with $option)"
     return
   fi
 
@@ -215,6 +224,35 @@ shared_key() {
   fi
 }
 
+# Shared random token for an optional feature (no Previous key): identical in both vaults when enabled or already set.
+optional_shared_token() {
+  local name="$1" enabled="$2" rotate="$3" option="$4"
+  local in_web=false in_worker=false
+  exists "$web_vault" "$name" && in_web=true
+  exists "$worker_vault" "$name" && in_worker=true
+
+  if ! $enabled && ! $rotate && ! $in_web && ! $in_worker; then
+    echo "  skip $web_vault/$name and $worker_vault/$name (optional; add it with $option)"
+    return
+  fi
+
+  if $rotate || ( ! $in_web && ! $in_worker ); then
+    put "$web_vault" "$name" "$(random_key)"
+    copy "$web_vault" "$name" "$worker_vault" "$name"
+  elif $in_web && ! $in_worker; then
+    echo "  keep $web_vault/$name"
+    copy "$web_vault" "$name" "$worker_vault" "$name"
+  elif ! $in_web && $in_worker; then
+    echo "  keep $worker_vault/$name"
+    copy "$worker_vault" "$name" "$web_vault" "$name"
+  elif same_value "$web_vault" "$name" "$worker_vault" "$name"; then
+    echo "  keep $web_vault/$name and $worker_vault/$name (in sync)"
+  else
+    echo "  keep $web_vault/$name"
+    copy "$web_vault" "$name" "$worker_vault" "$name"
+  fi
+}
+
 echo "Shared keys"
 shared_key "Crypto--WebKey" "$rotate_web"
 shared_key "Temporal--PayloadKey" "$rotate_payload"
@@ -223,8 +261,8 @@ echo "Web vault ($web_vault)"
 ensure "$web_vault" "Temporal--ApiKey" TEMPORAL_API_KEY_WEB "Temporal API key (web service account)"
 ensure "$web_vault" "Auth--GitHubClientId" GITHUB_CLIENT_ID "GitHub OAuth client id"
 ensure "$web_vault" "Auth--GitHubClientSecret" GITHUB_CLIENT_SECRET "GitHub OAuth client secret"
-optional "$web_vault" "Auth--GoogleClientId" GOOGLE_CLIENT_ID "Google OAuth client id"
-optional "$web_vault" "Auth--GoogleClientSecret" GOOGLE_CLIENT_SECRET "Google OAuth client secret"
+optional "$web_vault" "Auth--GoogleClientId" GOOGLE_CLIENT_ID "Google OAuth client id" "$google" --google
+optional "$web_vault" "Auth--GoogleClientSecret" GOOGLE_CLIENT_SECRET "Google OAuth client secret" "$google" --google
 # The web app refuses to start with only one of the two (it validates both-or-neither at startup).
 google_id=false; google_secret=false
 exists "$web_vault" "Auth--GoogleClientId" && google_id=true
@@ -248,6 +286,21 @@ ensure "$worker_vault" "Archive--AccessKeyId" WASABI_ACCESS_KEY_ID "Wasabi acces
 ensure "$worker_vault" "Archive--SecretAccessKey" WASABI_SECRET_ACCESS_KEY "Wasabi secret access key"
 ensure "$worker_vault" "Gemini--ApiKey" GEMINI_API_KEY "Gemini API key"
 ensure "$worker_vault" "Temporal--ApiKey" TEMPORAL_API_KEY_WORKER "Temporal API key (worker service account)"
+# The operations agent (off unless ops_enabled in Terraform; the apps then refuse to start without their Ops secrets).
+optional "$worker_vault" "Ops--Gemini--ApiKey" OPS_GEMINI_API_KEY "Operations agent's Gemini API key (paid tier)" "$ops" --ops
+optional "$worker_vault" "Ops--Claude--ApiKey" OPS_CLAUDE_API_KEY "Operations agent's Anthropic API key" "$ops" --ops
+ops_gemini=false; ops_claude=false; ops_any=false
+exists "$worker_vault" "Ops--Gemini--ApiKey" && ops_gemini=true
+exists "$worker_vault" "Ops--Claude--ApiKey" && ops_claude=true
+if $ops || $ops_gemini || $ops_claude; then
+  ops_any=true
+fi
+optional_shared_token "Ops--CanaryToken" "$ops_any" "$rotate_canary" --ops
+if [[ "$ops_gemini" != "$ops_claude" ]]; then
+  echo "Only one of Ops--Gemini--ApiKey and Ops--Claude--ApiKey is set; the worker will not start with ops_enabled = true." >&2
+  echo "Run again with --ops to set both (or delete the one that is set)." >&2
+  exit 1
+fi
 
 cat <<EOF
 Done. The apps read their secrets at startup: restart both so they use the new values

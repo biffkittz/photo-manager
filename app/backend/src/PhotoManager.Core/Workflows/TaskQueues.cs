@@ -22,4 +22,10 @@ public static class TaskQueues
 
     /// <summary>Gemini calls only; rate limited with <c>MaxTaskQueueActivitiesPerSecond</c>.</summary>
     public const string Ai = "photo-ai";
+
+    /// <summary>
+    /// The operations agent and its canary (docs/adr/0016-operations-agent.md): kept apart from photo work, so a review
+    /// never takes a slot an upload needs, and so the agent can move to its own container later without code changes.
+    /// </summary>
+    public const string Ops = "photo-ops";
 }

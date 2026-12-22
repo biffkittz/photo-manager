@@ -24,7 +24,7 @@ never read or print it).
 | `PhotoManager.Data` | EF Core 10 model, migrations | Enums stored as strings; snake_case; `xmin` concurrency |
 | `PhotoManager.Infrastructure` | Azure/Wasabi/Gemini/Temporal clients, options, imaging, telemetry | Library: `ConfigureAwait(false)` everywhere |
 | `PhotoManager.Api` | Web tier: auth, endpoints, SPA hosting | Must never receive `Crypto:ArchivePassword` |
-| `PhotoManager.Worker` | Temporal workers (4 task queues), activities, workflows, nightly schedules | Holds the archive password |
+| `PhotoManager.Worker` | Temporal workers (4 task queues, plus `photo-ops` for the operations agent), activities, workflows, nightly schedules, the agent's model and Azure clients (`Operations/`) | Holds the archive password; the only project with the Gemini (Google.GenAI) and Anthropic SDKs |
 | `PhotoManager.Migrator` | Applies migrations and database grants (Container Apps Job) | Update `RoleProvisioner` for new tables, and its web-editable photo columns when the web tier must update a new one (the API tests run as that role) |
 | `PhotoManager.Cli` | `photo-crypt` offline tool | Secrets from env vars or hidden prompt, never args |
 
@@ -94,6 +94,28 @@ never read or print it).
   hash. `PlaintextLoader.OpenArchivedAsync` refuses a v2 file whose sealed photo id is not the photo's
   (`ArchiveFileMismatchException`): bucket write access alone can copy one valid file over another. Job cancels
   always target a recorded run id, never a bare (reused) workflow id.
+
+## Operations agent rules (docs/adr/0016-operations-agent.md)
+
+- Off unless `Ops:Enabled`: with it off nothing of the agent is registered, and with it on the worker refuses to start
+  without its keys and `Ops:Azure` (`OpsConfiguration`). `Ops:UseFake` (scripted models, sample telemetry) is
+  Development only.
+- Everything a model or a log wrote is untrusted. Pass evidence and model text through `OpsRedactor` (via `OpsText` /
+  `OpsReportParser.Clean`) before storing or sending it. Findings come only from `OpsReportParser`, which drops those
+  citing no evidence of the review. Links only from `OpsPortalLinks` (Azure portal, Temporal Cloud).
+- Tools never take a query, URL or resource id from a model: arguments go through `OpsToolArguments` (choices,
+  clamped numbers, `Kql.IsSafeText`), and queries are `OpsQueries` templates using `Kql.Quote`/`Kql.List`.
+  `AzureRestReader` only GETs `/subscriptions/...` and runs log queries. A new tool is a new template plus
+  argument checks and tests in `OpsToolboxTests`.
+- Each model call (`TakeOpsTurn`, `WriteOpsReport`) and each tool call (`RunOpsTool`) is its own activity, and is
+  idempotent. The conversation lives in `ops_transcripts` (the model's own JSON: Gemini thought signatures and Claude
+  thinking blocks go back unchanged). A retry reuses a stored answer instead of calling the model again. The SDKs'
+  own retries are off; `OpsModelException` says what Temporal retries.
+- Limits (reviews and second opinions a day, tool rounds, token budget) are counted by the activities from
+  worker-only data (`ops_review_runs`, `ops_transcripts`), never from workflow input.
+- The web tier reads `ops_reviews`, `ops_evidence`, `ops_findings` and `ops_review_events`, and starts and stops
+  `ops_fault_drills`. It has no access to transcripts, tool calls or the ledger (`RoleProvisioner`). Drills act on
+  the canary only (`/api/ops/canary`, `OpsCanary`), never on photo paths.
 
 ## Crypto rules
 

@@ -21,6 +21,9 @@ public static class RateLimitPolicies
     /// <summary>Download preparation and expensive single-photo actions.</summary>
     public const string Expensive = "expensive";
 
+    /// <summary>The anonymous canary endpoint (called by the workers every minute; per IP).</summary>
+    public const string Canary = "canary";
+
     /// <summary>Registers the limiter policies.</summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same service collection.</returns>
@@ -34,6 +37,7 @@ public static class RateLimitPolicies
             options.AddPolicy(Auth, http => Window(http, AuthPermitsPerMinute, TimeSpan.FromMinutes(1)));
             options.AddPolicy(Upload, http => Window(http, 300, TimeSpan.FromMinutes(1)));
             options.AddPolicy(Expensive, http => Window(http, 30, TimeSpan.FromMinutes(1)));
+            options.AddPolicy(Canary, http => Window(http, 30, TimeSpan.FromMinutes(1)));
         });
 
     /// <summary>

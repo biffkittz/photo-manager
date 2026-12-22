@@ -8,6 +8,7 @@ import {
   pixelPng,
   test,
 } from './fixtures'
+import { mockOperations } from './operations'
 
 // A phone: 390 x 844 CSS pixels with a touch screen (so `pointer: coarse` styles apply).
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
@@ -255,6 +256,7 @@ test('no page is wider than the phone screen', async ({ page }) => {
     }),
   )
 
+  await mockOperations(page)
   const pages: [string, (page: Page) => Locator][] = [
     ['/gallery', (p) => p.getByRole('list', { name: 'Photos' })],
     // The year buttons scroll sideways inside their own row, never the page.
@@ -266,6 +268,7 @@ test('no page is wider than the phone screen', async ({ page }) => {
     ['/people', (p) => p.getByText('grandma.with.a.long.address@example.com')],
     // A six-column table used to make this page scroll sideways; phones get one card per job.
     ['/actions', (p) => p.getByRole('list', { name: 'Recent maintenance jobs' })],
+    ['/operations', (p) => p.getByRole('list', { name: 'Health figures' })],
   ]
   for (const [path, content] of pages) {
     await page.goto(path)
@@ -277,8 +280,37 @@ test('no page is wider than the phone screen', async ({ page }) => {
     expect(overflow, `${path} scrolls sideways`).toBeLessThanOrEqual(0)
   }
 
-  // Still on /actions (last above).
-  await expectTappable(page.getByRole('button', { name: 'Cancel Generate descriptions' }))
+  // Still on /operations (last above).
+  await expectTappable(page.getByRole('button', { name: 'Run review' }))
+})
+
+test('admin pages are one Admin button away, since six links do not fit a phone', async ({
+  page,
+}) => {
+  await mockGallery(page)
+  await mockOperations(page)
+  await page.goto('/gallery')
+
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  await expect(nav.getByRole('link', { name: 'Actions' })).toBeHidden()
+  const adminButton = nav.getByRole('button', { name: 'Admin' })
+  await expectTappable(adminButton)
+  await expect(adminButton).toHaveAttribute('aria-expanded', 'false')
+
+  await adminButton.click()
+  await expect(adminButton).toHaveAttribute('aria-expanded', 'true')
+  const operations = nav.getByRole('link', { name: 'Operations' })
+  await expectTappable(operations)
+  await expectAccessible(page)
+  await operations.click()
+
+  await expect(page).toHaveURL(/\/operations$/)
+  await expect(adminButton).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('heading', { name: 'Operations', level: 1 })).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
 })
 
 test('the timeline, album actions and selection are easy to reach and tap', async ({ page }) => {

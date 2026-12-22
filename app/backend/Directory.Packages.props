@@ -43,6 +43,12 @@
     <PackageVersion Include="System.CommandLine" Version="3.0.0" />
   </ItemGroup>
 
+  <ItemGroup Label="AI">
+    <!-- Operations agent (docs/adr/0016): Gemini through Google's Gen AI SDK, Claude through Anthropic's C# SDK. -->
+    <PackageVersion Include="Anthropic" Version="13.9.0" />
+    <PackageVersion Include="Google.GenAI" Version="2.2.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Observability">
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />

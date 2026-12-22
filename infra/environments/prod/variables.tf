@@ -249,6 +249,23 @@ variable "temporal_api_key" {
   sensitive   = true
 }
 
+variable "ops_enabled" {
+  description = "Run the operations agent (docs/adr/0016-operations-agent.md). Set it only after storing Ops--Gemini--ApiKey, Ops--Claude--ApiKey and Ops--CanaryToken (scripts/bootstrap-keyvault.sh --ops) and applying infra/bootstrap with ops_reader = true: both apps refuse to start without their required Ops secrets."
+  type        = bool
+  default     = false
+}
+
+variable "ops_max_reviews_per_day" {
+  description = "The most operations reviews (and, separately, second opinions) the workers run in any 24 hours."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.ops_max_reviews_per_day >= 1 && var.ops_max_reviews_per_day <= 100
+    error_message = "ops_max_reviews_per_day must be between 1 and 100."
+  }
+}
+
 variable "tags" {
   description = "Extra tags."
   type        = map(string)

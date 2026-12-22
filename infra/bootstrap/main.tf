@@ -173,6 +173,40 @@ resource "azurerm_role_definition" "blob_data_writer" {
 }
 
 # ---------------------------------------------------------------------------------------------------
+# Operations agent (docs/adr/0016-operations-agent.md): the worker identity may read only the app resource
+# group (resources, metrics, activity log, resource health and Log Analytics data). A custom role rather than
+# Reader plus Log Analytics Reader (or Monitoring Reader): both of those also allow Microsoft.Support/*, which
+# opens and changes support tickets. Workspace shared keys stay unreadable, as in Log Analytics Reader. Reads
+# only: the agent can change nothing. Defined and assigned here, by the operator, because CI may grant only
+# the fixed list of roles in local.assignable_roles.
+# ---------------------------------------------------------------------------------------------------
+resource "azurerm_role_definition" "ops_reader" {
+  count       = var.ops_reader || var.ops_subscription_reader ? 1 : 0
+  name        = "${var.project}-${var.environment}-ops-reader"
+  scope       = azurerm_resource_group.app.id
+  description = "Photo Manager operations agent: read app resources, metrics, the activity log, resource health and Log Analytics data in the app resource group. Nothing else."
+
+  permissions {
+    actions = [
+      "*/read",
+      "Microsoft.OperationalInsights/workspaces/analytics/query/action",
+      "Microsoft.OperationalInsights/workspaces/search/action",
+    ]
+    not_actions = ["Microsoft.OperationalInsights/workspaces/sharedKeys/read"]
+  }
+
+  assignable_scopes = [azurerm_resource_group.app.id]
+}
+
+resource "azurerm_role_assignment" "ops_reader" {
+  count              = var.ops_reader || var.ops_subscription_reader ? 1 : 0
+  scope              = azurerm_resource_group.app.id
+  role_definition_id = azurerm_role_definition.ops_reader[0].role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.app["worker"].principal_id
+  principal_type     = "ServicePrincipal"
+}
+
+# ---------------------------------------------------------------------------------------------------
 # GitHub Actions identities (OIDC federation: no client secrets stored anywhere).
 #   deploy - used only by jobs in the protected "production" environment (apply, image deploy)
 #   plan   - used by plans (pull requests, and main before an apply is approved); read-only plus the few

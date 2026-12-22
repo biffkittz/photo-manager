@@ -5,6 +5,7 @@ using PhotoManager.Api.Auth;
 using PhotoManager.Api.Downloads;
 using PhotoManager.Api.Jobs;
 using PhotoManager.Api.Members;
+using PhotoManager.Api.Operations;
 using PhotoManager.Api.Photos;
 using PhotoManager.Api.Security;
 using PhotoManager.Api.Uploads;
@@ -40,7 +41,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddPhotoDatabase(builder.Configuration, credential);
 builder.Services.AddPhotoCrypto();
 builder.Services.AddPhotoTemporalClient();
-builder.Services.AddPhotoTelemetry(builder.Configuration, credential);
+builder.Services.AddPhotoTelemetry(builder.Configuration, credential, "photo-manager-web");
 builder.Services.AddPhotoApi(builder.Configuration, builder.Environment, credential);
 
 var app = builder.Build();
@@ -101,6 +102,7 @@ api.MapUploadEndpoints();
 api.MapDownloadEndpoints();
 api.MapJobEndpoints();
 api.MapMemberEndpoints();
+api.MapOpsEndpoints();
 
 // Unknown API routes are real 404s, not the SPA shell.
 app.Map("/api/{**rest}", () => Results.NotFound()).AllowAnonymous();

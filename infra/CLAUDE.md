@@ -25,6 +25,10 @@ Read the root `CLAUDE.md` first. Overview and conventions: `infra/README.md`; de
   are bound to their object ids); `environments/prod` reads them with a data source. Apps get blob write access
   only through the bootstrap's custom `<project>-<environment>-blob-data-writer` role, never the built-in
   *Storage Blob Data Contributor* (container delete, and undelete of soft-deleted blobs).
+- The operations agent's custom read role (`<project>-<environment>-ops-reader`: `*/read` plus Log Analytics queries,
+  no workspace keys, no `Microsoft.Support/*`) and its resource-group-scoped assignment to the worker identity live in
+  `infra/bootstrap` (`ops_reader`), never in `environments/prod`: CI can grant only its fixed list of roles.
+  `ops_enabled` in prod only sets the apps' `Ops__*` settings (docs/adr/0016).
 - Production applies run only the plan shown before approval (`.github/workflows/terraform.yml`, plan
   fingerprint script in `.github/scripts`); keep the plan identity able to plan everything an apply plans.
 - Data services stay private (no public network access, no shared keys, Entra-only PostgreSQL). Storage

@@ -8,16 +8,27 @@ namespace PhotoManager.Migrator;
 /// DELETE anything or alter the schema; the web tier can only append to the audit trail and cannot read it back;
 /// the workers cannot touch it, nor the family members and albums, which only the web tier uses. The archive health
 /// checks are the workers' alone to write; the web tier only reads them. The ledgers the daily limits on archive reads
-/// and downloads are counted from are append-only for the workers and invisible to the web tier. Only the migrator
-/// identity (the server's Entra administrator) owns the tables.
+/// and downloads are counted from are append-only for the workers and invisible to the web tier. The operations agent's
+/// reviews are written by the workers and read by the web tier; its conversations, tool calls and the ledger of its
+/// daily limits are the workers' alone; its fault drills are started and stopped by the web tier and only read by the
+/// workers. Only the migrator identity (the server's Entra administrator) owns the tables.
 /// </summary>
 public static partial class RoleProvisioner
 {
     private static readonly string[] DataTables = ["photos", "maintenance_jobs", "prepared_downloads", "archive_checks"];
 
-    // Append-only for the workers, invisible to the web tier: the daily limits on archive health check reads and on
-    // downloads are counted from them, so a compromised web tier can neither forge nor clear what they record.
-    private static readonly string[] WorkerLedgers = ["archive_check_reads", "download_reservations"];
+    // Append-only for the workers, invisible to the web tier: the daily limits on archive health check reads, on
+    // downloads and on operations reviews are counted from them, so a compromised web tier can neither forge nor clear
+    // what they record.
+    private static readonly string[] WorkerLedgers = ["archive_check_reads", "download_reservations", "ops_review_runs"];
+
+    // The operations agent's reviews (docs/adr/0016-operations-agent.md): the workers write them, the Operations page
+    // reads them.
+    private static readonly string[] OpsReviewTables = ["ops_reviews", "ops_evidence", "ops_findings", "ops_review_events"];
+
+    // The models' conversations and tool calls: raw model output and arguments, needed only by the workers to resume a
+    // review, so the web tier gets no access.
+    private static readonly string[] OpsWorkerTables = ["ops_transcripts", "ops_tool_calls"];
 
     /// <summary>
     /// The only photo columns the web tier may change: upload status (start failures and retries), descriptions and
@@ -75,7 +86,7 @@ public static partial class RoleProvisioner
             // table privilege also revokes the matching column privileges.)
             var statements = new List<string>
             {
-                $"REVOKE ALL ON {string.Join(", ", DataTables)}, {string.Join(", ", WorkerLedgers)}, audit_events, family_members, albums, album_photos FROM {quotedRole}",
+                $"REVOKE ALL ON {string.Join(", ", DataTables)}, {string.Join(", ", WorkerLedgers)}, {string.Join(", ", OpsReviewTables)}, {string.Join(", ", OpsWorkerTables)}, ops_fault_drills, audit_events, family_members, albums, album_photos FROM {quotedRole}",
                 $"GRANT CONNECT ON DATABASE \"{databaseName}\" TO {quotedRole}",
                 $"GRANT USAGE ON SCHEMA public TO {quotedRole}",
                 $"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {quotedRole}",
@@ -113,12 +124,20 @@ public static partial class RoleProvisioner
                     // Archive health checks (Actions page): read only. Their results are written by the workers alone,
                     // and the ledger of reads that bounds how fast the archive is read back is not the web tier's at all.
                     $"GRANT SELECT ON archive_checks TO {quotedRole}",
+                    // Operations reviews: read only (the workers write them). The models' conversations and tool calls,
+                    // and the ledger of the agent's daily limits, are not the web tier's at all.
+                    $"GRANT SELECT ON {string.Join(", ", OpsReviewTables)} TO {quotedRole}",
+                    // Fault drills: admins start them and stop them early; nothing else about a drill changes.
+                    $"GRANT SELECT, INSERT ON ops_fault_drills TO {quotedRole}",
+                    $"GRANT UPDATE (stopped_at, stopped_by) ON ops_fault_drills TO {quotedRole}",
                 ]);
             }
             else
             {
                 statements.Add($"GRANT SELECT, INSERT, UPDATE ON {string.Join(", ", DataTables)} TO {quotedRole}");
                 statements.Add($"GRANT SELECT, INSERT ON {string.Join(", ", WorkerLedgers)} TO {quotedRole}");
+                statements.Add($"GRANT SELECT, INSERT, UPDATE ON {string.Join(", ", OpsReviewTables)}, {string.Join(", ", OpsWorkerTables)} TO {quotedRole}");
+                statements.Add($"GRANT SELECT ON ops_fault_drills TO {quotedRole}");
             }
 
             await using var appConnection = await appDataSource.OpenConnectionAsync(cancellationToken);

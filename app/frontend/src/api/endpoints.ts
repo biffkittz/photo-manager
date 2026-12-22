@@ -3,6 +3,7 @@ import type {
   AlbumSummary,
   ArchiveHealth,
   DownloadResponse,
+  FaultScenario,
   GalleryPeriod,
   GallerySort,
   JobKind,
@@ -11,6 +12,12 @@ import type {
   JobResponse,
   LibraryOverview,
   Member,
+  OpsDrill,
+  OpsDrills,
+  OpsEvidenceDetail,
+  OpsOverview,
+  OpsReviewDetail,
+  OpsReviewSummary,
   OnThisDayYear,
   PeopleResponse,
   PhotoDetails,
@@ -137,6 +144,27 @@ export const api = {
     apiFetch<JobResponse>('/api/jobs', { method: 'POST', body: { kind, force } }),
   cancelJob: (id: string) =>
     apiFetch<void>(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+
+  opsOverview: (signal?: AbortSignal) => apiFetch<OpsOverview>('/api/ops/overview', { signal }),
+  opsReviews: (signal?: AbortSignal) =>
+    apiFetch<OpsReviewSummary[]>('/api/ops/reviews', { signal }),
+  opsReview: (id: string, signal?: AbortSignal) =>
+    apiFetch<OpsReviewDetail>(`/api/ops/reviews/${encodeURIComponent(id)}`, { signal }),
+  opsEvidence: (id: string, ordinal: number, signal?: AbortSignal) =>
+    apiFetch<OpsEvidenceDetail>(
+      `/api/ops/reviews/${encodeURIComponent(id)}/evidence/${encodeURIComponent(String(ordinal))}`,
+      { signal },
+    ),
+  startOpsReview: () => apiFetch<{ id: string }>('/api/ops/reviews', { method: 'POST' }),
+  startSecondOpinion: (id: string) =>
+    apiFetch<void>(`/api/ops/reviews/${encodeURIComponent(id)}/second-opinion`, {
+      method: 'POST',
+    }),
+  opsDrills: (signal?: AbortSignal) => apiFetch<OpsDrills>('/api/ops/drills', { signal }),
+  startDrill: (scenario: FaultScenario, minutes: number) =>
+    apiFetch<OpsDrill>('/api/ops/drills', { method: 'POST', body: { scenario, minutes } }),
+  stopDrill: (id: string) =>
+    apiFetch<void>(`/api/ops/drills/${encodeURIComponent(id)}/stop`, { method: 'POST' }),
 
   people: (signal?: AbortSignal) => apiFetch<PeopleResponse>('/api/members', { signal }),
   inviteMember: (name: string, email: string | null) =>

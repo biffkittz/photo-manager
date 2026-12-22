@@ -3,6 +3,7 @@ import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationsStore } from '@/stores/notifications'
+import AdminMenu from './AdminMenu.vue'
 
 const auth = useAuthStore()
 const { user, isAdmin, displayName } = storeToRefs(auth)
@@ -25,9 +26,16 @@ async function signOut(): Promise<void> {
 }
 
 // Phones: the links share the full width of their own row, below the name and Sign out (two rows instead of
-// three), with little padding so five of them fit a 360px screen; touch screens get 44px tall tap targets.
+// three), with little padding so they fit a 360px screen; touch screens get 44px tall tap targets. The admin pages
+// sit behind one "Admin" button there (AdminMenu): six links do not fit.
 const baseLinkClass =
   'block rounded-md px-1 py-2 text-center text-sm font-medium hover:bg-surface-muted hover:text-text sm:px-3 pointer-coarse:py-3'
+
+const adminLinks = [
+  { to: '/actions', label: 'Actions' },
+  { to: '/operations', label: 'Operations' },
+  { to: '/people', label: 'People' },
+]
 
 /** A section's link stays highlighted on its sub-pages (an album, a photo). */
 function linkClass(section: string): string {
@@ -55,12 +63,14 @@ function linkClass(section: string): string {
           <li class="flex-1 sm:flex-none">
             <RouterLink to="/uploads" :class="linkClass('/uploads')">Uploads</RouterLink>
           </li>
-          <li v-if="isAdmin" class="flex-1 sm:flex-none">
-            <RouterLink to="/actions" :class="linkClass('/actions')">Actions</RouterLink>
-          </li>
-          <li v-if="isAdmin" class="flex-1 sm:flex-none">
-            <RouterLink to="/people" :class="linkClass('/people')">People</RouterLink>
-          </li>
+          <template v-if="isAdmin">
+            <li v-for="link in adminLinks" :key="link.to" class="hidden sm:block sm:flex-none">
+              <RouterLink :to="link.to" :class="linkClass(link.to)">{{ link.label }}</RouterLink>
+            </li>
+            <li class="flex-1 sm:hidden">
+              <AdminMenu :links="adminLinks" :link-class="baseLinkClass" />
+            </li>
+          </template>
         </ul>
       </nav>
       <div v-if="user" class="flex min-w-0 items-center gap-3">

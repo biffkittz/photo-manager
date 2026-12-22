@@ -116,6 +116,38 @@ public sealed class PhotoWorkflowClient(ITemporalClient client)
             WorkflowIdConflictPolicy.Fail);
 
     /// <summary>
+    /// Starts an operations review (docs/adr/0016-operations-agent.md). Throws
+    /// <see cref="Temporalio.Exceptions.WorkflowAlreadyStartedException"/> while another review runs.
+    /// </summary>
+    /// <param name="reviewId">The id the review record will have (the workflow creates it).</param>
+    /// <param name="requestedBy">The admin's login.</param>
+    /// <returns>The run id of the started workflow.</returns>
+    public Task<string?> StartOpsReviewAsync(Guid reviewId, string requestedBy) =>
+        StartAsync(
+            WorkflowTypes.OpsReview,
+            new OpsReviewInput(reviewId, requestedBy),
+            WorkflowIds.OpsReview,
+            TaskQueues.Ops,
+            WorkflowIdReusePolicy.AllowDuplicate,
+            WorkflowIdConflictPolicy.Fail);
+
+    /// <summary>
+    /// Asks Claude for a second opinion on a completed operations review. Throws
+    /// <see cref="Temporalio.Exceptions.WorkflowAlreadyStartedException"/> while one runs for that review.
+    /// </summary>
+    /// <param name="reviewId">The review.</param>
+    /// <param name="requestedBy">The admin's login.</param>
+    /// <returns>The run id of the started workflow.</returns>
+    public Task<string?> StartOpsSecondOpinionAsync(Guid reviewId, string requestedBy) =>
+        StartAsync(
+            WorkflowTypes.OpsSecondOpinion,
+            new OpsSecondOpinionInput(reviewId, requestedBy),
+            WorkflowIds.OpsSecondOpinion(reviewId),
+            TaskQueues.Ops,
+            WorkflowIdReusePolicy.AllowDuplicate,
+            WorkflowIdConflictPolicy.Fail);
+
+    /// <summary>
     /// Keeps a replaced legacy original as its photo's content (an admin's decision) and waits for the worker to record
     /// it: a quick database update, so the admin sees the outcome at once. Throws
     /// <see cref="Temporalio.Exceptions.WorkflowFailedException"/> when the worker refuses (the photo may no longer be

@@ -12,20 +12,20 @@ get access to this project's `photo.*` blobs in the existing, shared Terraform s
 ## Requirements
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | terraform | >= 1.17.0, < 2.0.0 |
 | azurerm | ~> 5.14 |
 
 ## Providers
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | azurerm | ~> 5.14 |
 
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [azurerm_container_registry_task.image_cleanup](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/container_registry_task) | resource |
 | [azurerm_federated_identity_credential.github_deploy](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/federated_identity_credential) | resource |
 | [azurerm_federated_identity_credential.github_plan](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/federated_identity_credential) | resource |
@@ -37,9 +37,11 @@ get access to this project's `photo.*` blobs in the existing, shared Terraform s
 | [azurerm_role_assignment.deploy_contributor](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
 | [azurerm_role_assignment.deploy_rbac_admin](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
 | [azurerm_role_assignment.deploy_state](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
+| [azurerm_role_assignment.ops_reader](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
 | [azurerm_role_assignment.plan_reader](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
 | [azurerm_role_assignment.plan_state](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
 | [azurerm_role_definition.blob_data_writer](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_definition) | resource |
+| [azurerm_role_definition.ops_reader](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_definition) | resource |
 | [azurerm_role_definition.state_reader](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_definition) | resource |
 | [azurerm_role_definition.state_writer](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_definition) | resource |
 | [azurerm_role_definition.terraform_planner](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_definition) | resource |
@@ -51,7 +53,7 @@ get access to this project's `photo.*` blobs in the existing, shared Terraform s
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | subscription\_id | Azure subscription that hosts Photo Manager. | `string` | n/a | yes |
 | container\_registry\_login\_server | Login server of the registry; empty means <name>.azurecr.io. Set it only if the registry uses a domain name label (login server with a hash suffix). | `string` | `""` | no |
 | container\_registry\_name | Existing container registry the images are pushed to (shared with another project). | `string` | `"crloginappdemo7fyguj"` | no |
@@ -60,6 +62,8 @@ get access to this project's `photo.*` blobs in the existing, shared Terraform s
 | github\_repository | GitHub repository (owner/name) whose Actions may sign in to Azure with OIDC. | `string` | `"biffkittz/photo-manager"` | no |
 | github\_repository\_ids | Numeric ids of the repository's owner and of the repository, for GitHub's immutable OIDC subject format (repo:<owner>@<owner id>/<name>@<repository id>:...), which survives renames and cannot be claimed by a re-registered account or repository. Shown as "subject claim" in the azure/login log, or: gh api repos/<owner>/<name> --jq '.owner.id, .id'. Null only if your tokens use the classic format (repo:<owner>/<name>:...). | ```object({ owner = number repository = number })``` | ```{ "owner": 6528701, "repository": 1464743054 }``` | no |
 | location | Azure region for all resources. | `string` | `"centralus"` | no |
+| ops\_reader | Let the worker identity read the app resource group (resources, metrics, activity log, resource health and Log Analytics data) for the operations agent (docs/adr/0016-operations-agent.md). Off until the agent is set up. | `bool` | `false` | no |
+| ops\_subscription\_reader | Deprecated alias for ops\_reader (kept so existing terraform.tfvars files narrow smoothly); grants the same resource-group-scoped read role on the app resource group only. | `bool` | `false` | no |
 | project | Short project name used in resource names. | `string` | `"photo"` | no |
 | registry\_cleanup\_dry\_run | Only log what the clean-up would delete (az acr task logs); nothing is removed. | `bool` | `false` | no |
 | registry\_cleanup\_enabled | Run the weekly clean-up of this project's images (photo-web, photo-worker, photo-migrator) in the shared registry. | `bool` | `true` | no |
@@ -75,7 +79,7 @@ get access to this project's `photo.*` blobs in the existing, shared Terraform s
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | app\_resource\_group\_name | Resource group for the application (input to environments/prod). |
 | container\_registry\_login\_server | Registry login server for docker push (GitHub variable ACR\_LOGIN\_SERVER). |
 | container\_registry\_name | The shared container registry (input to environments/prod). |

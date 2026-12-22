@@ -34,5 +34,6 @@ Log Analytics workspace and workspace-based Application Insights with local (key
 |------|-------------|
 | application\_insights\_connection\_string | Application Insights connection string (not a credential: local auth is disabled). |
 | application\_insights\_id | Application Insights id (scope for Monitoring Metrics Publisher). |
+| log\_analytics\_workspace\_customer\_id | Log Analytics workspace (customer) id: the GUID the query API takes (the operations agent's log queries). |
 | log\_analytics\_workspace\_id | Log Analytics workspace id. |
 <!-- END_TF_DOCS -->

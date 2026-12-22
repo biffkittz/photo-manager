@@ -95,6 +95,12 @@ returns placeholder descriptions (it is rejected outside Development). To try re
 `dotnet user-secrets set Gemini:ApiKey <key> --project app/backend/src/PhotoManager.Worker` and set
 `Gemini:UseFake=false`.
 
+The operations agent runs locally with stand-ins (`Ops:Enabled` and `Ops:UseFake` in the worker's
+`appsettings.Development.json`, also rejected outside Development). Scripted models replace Gemini and Claude, and
+sample telemetry replaces Azure, while Temporal and the database are real. The Operations page then works end to
+end. Start a "Canary errors" drill and run a review to see a warning and Claude's second opinion. The worker calls the
+API's canary at http://localhost:5081.
+
 Useful URLs: Temporal UI http://localhost:8233 (payloads appear encrypted: that is the codec working),
 worker health http://localhost:8081/healthz.
 

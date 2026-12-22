@@ -107,6 +107,12 @@ export const router = createRouter({
       meta: { title: 'Actions', requiresAdmin: true, breadcrumb: [{ label: 'Actions' }] },
     },
     {
+      path: '/operations',
+      name: 'operations',
+      component: () => import('@/features/operations/OperationsView.vue'),
+      meta: { title: 'Operations', requiresAdmin: true, breadcrumb: [{ label: 'Operations' }] },
+    },
+    {
       path: '/people',
       name: 'people',
       component: () => import('@/features/people/PeopleView.vue'),

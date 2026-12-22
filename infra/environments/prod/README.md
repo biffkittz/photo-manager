@@ -12,7 +12,7 @@ Secrets are not Terraform inputs, except the Temporal Cloud API key the provider
 ## Requirements
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | terraform | >= 1.17.0, < 2.0.0 |
 | azapi | ~> 2.14 |
 | azurerm | ~> 5.14 |
@@ -22,13 +22,13 @@ Secrets are not Terraform inputs, except the Temporal Cloud API key the provider
 ## Providers
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | azurerm | ~> 5.14 |
 
 ## Modules
 
 | Name | Source | Version |
-|------|--------|---------|
+| ---- | ------ | ------- |
 | container\_apps\_environment | ../../modules/container-apps-environment | n/a |
 | custom\_domain | ../../modules/custom-domain | n/a |
 | key\_vault\_web | ../../modules/key-vault | n/a |
@@ -45,7 +45,7 @@ Secrets are not Terraform inputs, except the Temporal Cloud API key the provider
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [azurerm_role_assignment.telemetry](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
 | [azurerm_client_config.current](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/client_config) | data source |
 | [azurerm_resource_group.app](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/resource_group) | data source |
@@ -54,7 +54,7 @@ Secrets are not Terraform inputs, except the Temporal Cloud API key the provider
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | github\_users | GitHub accounts allowed to sign in, by immutable numeric id (curl -s https://api.github.com/users/<login> \| jq .id). | ```list(object({ id = number login = string role = string }))``` | n/a | yes |
 | image\_tag | Image tag used when the Container Apps are first created (CI/CD deploys later tags). | `string` | n/a | yes |
 | subscription\_id | Azure subscription id. | `string` | n/a | yes |
@@ -72,6 +72,8 @@ Secrets are not Terraform inputs, except the Temporal Cloud API key the provider
 | manage\_dns | Create the Cloudflare records and the managed certificate for the custom domain. | `bool` | `true` | no |
 | manage\_temporal\_cloud | Manage the namespace and service accounts with the temporalcloud provider. | `bool` | `true` | no |
 | name\_suffix | Suffix for globally unique names (Key Vaults, storage account, PostgreSQL server); empty derives a stable one from the subscription id. | `string` | `""` | no |
+| ops\_enabled | Run the operations agent (docs/adr/0016-operations-agent.md). Set it only after storing Ops--Gemini--ApiKey, Ops--Claude--ApiKey and Ops--CanaryToken (scripts/bootstrap-keyvault.sh --ops) and applying infra/bootstrap with ops\_reader = true: both apps refuse to start without their required Ops secrets. | `bool` | `false` | no |
+| ops\_max\_reviews\_per\_day | The most operations reviews (and, separately, second opinions) the workers run in any 24 hours. | `number` | `10` | no |
 | postgres\_admin\_principals | Optional break-glass Entra administrators for PostgreSQL (the migrator identity is always one). | ```list(object({ object_id = string principal_name = string principal_type = string }))``` | `[]` | no |
 | postgres\_sku | PostgreSQL SKU. | `string` | `"B_Standard_B1ms"` | no |
 | postgres\_version | PostgreSQL major version. | `string` | `"17"` | no |
@@ -96,7 +98,7 @@ Secrets are not Terraform inputs, except the Temporal Cloud API key the provider
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | container\_apps | Container App and job names (used by the deploy workflow). |
 | key\_vaults | Key Vault names to populate with scripts/bootstrap-keyvault.sh. |
 | managed\_identities | Client ids of the app identities. |

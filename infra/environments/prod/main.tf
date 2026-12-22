@@ -35,6 +35,41 @@ locals {
   # (ingestion needs an Entra token); passing it as a plain environment variable is safe.
   app_insights_connection_string = nonsensitive(module.observability.application_insights_connection_string)
 
+  # The operations agent (docs/adr/0016-operations-agent.md). Its Azure resources are named by keys the models
+  # choose from; ids are built from names, because the worker app cannot refer to its own module's outputs.
+  app_ids = {
+    for tier in ["web", "worker"] :
+    tier => "/subscriptions/${var.subscription_id}/resourceGroups/${data.azurerm_resource_group.app.name}/providers/Microsoft.App/containerApps/ca-${var.project}-${tier}"
+  }
+  ops_web_env = var.ops_enabled ? {
+    Ops__Enabled          = "true"
+    Ops__MaxReviewsPerDay = tostring(var.ops_max_reviews_per_day)
+  } : {}
+  ops_worker_env = var.ops_enabled ? {
+    Ops__Enabled                                  = "true"
+    Ops__MaxReviewsPerDay                         = tostring(var.ops_max_reviews_per_day)
+    Ops__MaxSecondOpinionsPerDay                  = tostring(var.ops_max_reviews_per_day)
+    Ops__CanaryUrl                                = "https://${var.custom_domain}/api/ops/canary"
+    Ops__Azure__SubscriptionId                    = var.subscription_id
+    Ops__Azure__ResourceGroup                     = data.azurerm_resource_group.app.name
+    Ops__Azure__LogAnalyticsWorkspaceId           = module.observability.log_analytics_workspace_customer_id
+    Ops__Azure__LogAnalyticsWorkspaceResourceId   = module.observability.log_analytics_workspace_id
+    Ops__Azure__Resources__web__Id                = local.app_ids["web"]
+    Ops__Azure__Resources__web__Kind              = "ContainerApp"
+    Ops__Azure__Resources__web__RoleName          = "photo-manager-web"
+    Ops__Azure__Resources__worker__Id             = local.app_ids["worker"]
+    Ops__Azure__Resources__worker__Kind           = "ContainerApp"
+    Ops__Azure__Resources__worker__RoleName       = "photo-manager-worker"
+    Ops__Azure__Resources__postgres__Id           = module.postgres.id
+    Ops__Azure__Resources__postgres__Kind         = "PostgresFlexibleServer"
+    Ops__Azure__Resources__key_vault_web__Id      = module.key_vault_web.id
+    Ops__Azure__Resources__key_vault_web__Kind    = "KeyVault"
+    Ops__Azure__Resources__key_vault_worker__Id   = module.key_vault_worker.id
+    Ops__Azure__Resources__key_vault_worker__Kind = "KeyVault"
+    Ops__Azure__Resources__storage__Id            = module.storage.id
+    Ops__Azure__Resources__storage__Kind          = "StorageAccount"
+  } : {}
+
   common_env = {
     ASPNETCORE_ENVIRONMENT                = "Production"
     APPLICATIONINSIGHTS_CONNECTION_STRING = local.app_insights_connection_string
@@ -205,7 +240,7 @@ module "web_app" {
   ingress             = { target_port = 8080 }
   tags                = local.tags
 
-  env = merge(local.common_env, local.allowed_users_env, {
+  env = merge(local.common_env, local.allowed_users_env, local.ops_web_env, {
     Azure__ManagedIdentityClientId = data.azurerm_user_assigned_identity.app["web"].client_id
     Azure__KeyVaultUri             = module.key_vault_web.vault_uri
     Database__ConnectionString     = local.connection_strings["web"]
@@ -232,7 +267,7 @@ module "worker_app" {
   termination_grace_period_seconds = 60 # > Worker:ShutdownTimeout (45 s, all Temporal workers draining at once for 25 s)
   tags                             = local.tags
 
-  env = merge(local.common_env, {
+  env = merge(local.common_env, local.ops_worker_env, {
     Azure__ManagedIdentityClientId = data.azurerm_user_assigned_identity.app["worker"].client_id
     Azure__KeyVaultUri             = module.key_vault_worker.vault_uri
     Database__ConnectionString     = local.connection_strings["worker"]

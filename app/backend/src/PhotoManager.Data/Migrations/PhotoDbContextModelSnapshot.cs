@@ -439,6 +439,560 @@ namespace PhotoManager.Data.Migrations
                     b.ToTable("maintenance_jobs", (string)null);
                 });
 
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Detail")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("detail");
+
+                    b.Property<string>("Link")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("link");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<Guid>("ReviewId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ops_evidence");
+
+                    b.HasIndex("ReviewId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ops_evidence_review_id_ordinal");
+
+                    b.ToTable("ops_evidence", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ops_evidence_ordinal", "ordinal > 0");
+                        });
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsFaultDrill", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<string>("Scenario")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("scenario");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("StartedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("started_by");
+
+                    b.Property<DateTimeOffset?>("StoppedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("stopped_at");
+
+                    b.Property<string>("StoppedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("stopped_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ops_fault_drills");
+
+                    b.HasIndex("EndsAt")
+                        .HasDatabaseName("ix_ops_fault_drills_ends_at");
+
+                    b.ToTable("ops_fault_drills", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ops_fault_drills_duration", "ends_at > started_at AND ends_at <= started_at + interval '60 minutes'");
+                        });
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsFinding", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Agent")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("agent");
+
+                    b.Property<string>("Agreement")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("agreement");
+
+                    b.Property<string>("AgreementComment")
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)")
+                        .HasColumnName("agreement_comment");
+
+                    b.Property<string>("Component")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("component");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.PrimitiveCollection<List<int>>("Evidence")
+                        .IsRequired()
+                        .HasColumnType("integer[]")
+                        .HasColumnName("evidence");
+
+                    b.Property<string>("Hypothesis")
+                        .IsRequired()
+                        .HasMaxLength(1200)
+                        .HasColumnType("character varying(1200)")
+                        .HasColumnName("hypothesis");
+
+                    b.PrimitiveCollection<List<string>>("NextActions")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("next_actions");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<Guid>("ReviewId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_id");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("severity");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("title");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ops_findings");
+
+                    b.HasIndex("ReviewId", "Agent", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ops_findings_review_id_agent_ordinal");
+
+                    b.ToTable("ops_findings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ops_findings_ordinal", "ordinal > 0");
+                        });
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<decimal>("CostUsd")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("numeric(10,4)")
+                        .HasColumnName("cost_usd");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DroppedFindings")
+                        .HasColumnType("integer")
+                        .HasColumnName("dropped_findings");
+
+                    b.Property<bool?>("FaultDetected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("fault_detected");
+
+                    b.Property<Guid?>("FaultDrillId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fault_drill_id");
+
+                    b.Property<string>("FaultScenario")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("fault_scenario");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("requested_by");
+
+                    b.Property<DateTimeOffset?>("SecondOpinionCompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("second_opinion_completed_at");
+
+                    b.Property<decimal>("SecondOpinionCostUsd")
+                        .HasPrecision(10, 4)
+                        .HasColumnType("numeric(10,4)")
+                        .HasColumnName("second_opinion_cost_usd");
+
+                    b.Property<bool?>("SecondOpinionFaultDetected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("second_opinion_fault_detected");
+
+                    b.Property<long>("SecondOpinionInputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("second_opinion_input_tokens");
+
+                    b.Property<string>("SecondOpinionModel")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("second_opinion_model");
+
+                    b.Property<long>("SecondOpinionOutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("second_opinion_output_tokens");
+
+                    b.Property<string>("SecondOpinionRequestedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("second_opinion_requested_by");
+
+                    b.Property<string>("SecondOpinionRunId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("second_opinion_run_id");
+
+                    b.Property<string>("SecondOpinionState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("second_opinion_state");
+
+                    b.Property<string>("SecondOpinionSummary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("second_opinion_summary");
+
+                    b.Property<string>("SecondOpinionVerdict")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("second_opinion_verdict");
+
+                    b.Property<string>("Signals")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("signals")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("stage");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("summary");
+
+                    b.Property<int>("ToolRounds")
+                        .HasColumnType("integer")
+                        .HasColumnName("tool_rounds");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Verdict")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("verdict");
+
+                    b.Property<string>("WorkflowRunId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("workflow_run_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ops_reviews");
+
+                    b.HasIndex("FaultDrillId")
+                        .HasDatabaseName("ix_ops_reviews_fault_drill_id");
+
+                    b.HasIndex("StartedAt")
+                        .IsDescending()
+                        .HasDatabaseName("ix_ops_reviews_started_at");
+
+                    b.ToTable("ops_reviews", (string)null);
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsReviewEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("message");
+
+                    b.Property<Guid>("ReviewId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ops_review_events");
+
+                    b.HasIndex("ReviewId", "Id")
+                        .HasDatabaseName("ix_ops_review_events_review_id_id");
+
+                    b.ToTable("ops_review_events", (string)null);
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsReviewRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Agent")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("agent");
+
+                    b.Property<Guid>("ReviewId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_id");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ops_review_runs");
+
+                    b.HasIndex("ReviewId")
+                        .HasDatabaseName("ix_ops_review_runs_review_id");
+
+                    b.HasIndex("Agent", "StartedAt")
+                        .HasDatabaseName("ix_ops_review_runs_agent_started_at");
+
+                    b.ToTable("ops_review_runs", (string)null);
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsToolCall", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Agent")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("agent");
+
+                    b.Property<string>("Arguments")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("arguments");
+
+                    b.Property<string>("CallId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("call_id");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int?>("EvidenceOrdinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("evidence_ordinal");
+
+                    b.Property<int>("Generation")
+                        .HasColumnType("integer")
+                        .HasColumnName("generation");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<Guid>("ReviewId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_id");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("integer")
+                        .HasColumnName("round");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ops_tool_calls");
+
+                    b.HasIndex("ReviewId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ops_tool_calls_review_id_ordinal");
+
+                    b.HasIndex("ReviewId", "Agent", "Generation", "Round")
+                        .HasDatabaseName("ix_ops_tool_calls_review_id_agent_generation_round");
+
+                    b.ToTable("ops_tool_calls", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ops_tool_calls_ordinal", "ordinal > 0");
+                        });
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsTranscript", b =>
+                {
+                    b.Property<Guid>("ReviewId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_id");
+
+                    b.Property<string>("Agent")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("agent");
+
+                    b.Property<int>("Calls")
+                        .HasColumnType("integer")
+                        .HasColumnName("calls");
+
+                    b.Property<bool>("Done")
+                        .HasColumnType("boolean")
+                        .HasColumnName("done");
+
+                    b.Property<int>("Generation")
+                        .HasColumnType("integer")
+                        .HasColumnName("generation");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<long>("LastInputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_input_tokens");
+
+                    b.Property<string>("Messages")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("messages");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("ReviewId", "Agent")
+                        .HasName("pk_ops_transcripts");
+
+                    b.ToTable("ops_transcripts", (string)null);
+                });
+
             modelBuilder.Entity("PhotoManager.Data.Entities.Photo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -812,6 +1366,75 @@ namespace PhotoManager.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_download_reservations_downloads_download_id");
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsEvidence", b =>
+                {
+                    b.HasOne("PhotoManager.Data.Entities.OpsReview", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ops_evidence_ops_reviews_review_id");
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsFinding", b =>
+                {
+                    b.HasOne("PhotoManager.Data.Entities.OpsReview", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ops_findings_ops_reviews_review_id");
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsReview", b =>
+                {
+                    b.HasOne("PhotoManager.Data.Entities.OpsFaultDrill", null)
+                        .WithMany()
+                        .HasForeignKey("FaultDrillId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_ops_reviews_ops_fault_drills_fault_drill_id");
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsReviewEvent", b =>
+                {
+                    b.HasOne("PhotoManager.Data.Entities.OpsReview", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ops_review_events_ops_reviews_review_id");
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsReviewRun", b =>
+                {
+                    b.HasOne("PhotoManager.Data.Entities.OpsReview", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ops_review_runs_ops_reviews_review_id");
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsToolCall", b =>
+                {
+                    b.HasOne("PhotoManager.Data.Entities.OpsReview", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ops_tool_calls_ops_reviews_review_id");
+                });
+
+            modelBuilder.Entity("PhotoManager.Data.Entities.OpsTranscript", b =>
+                {
+                    b.HasOne("PhotoManager.Data.Entities.OpsReview", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ops_transcripts_ops_reviews_review_id");
                 });
 
             modelBuilder.Entity("PhotoManager.Data.Entities.Album", b =>

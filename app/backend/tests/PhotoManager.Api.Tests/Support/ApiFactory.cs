@@ -34,6 +34,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public const long MemberId = 1002;
     public const long StrangerId = 9999;
 
+    public const string CanaryToken = "test-canary-token";
+
     public const string WebRoleName = "id-photo-test-web";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
@@ -137,6 +139,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Auth:Users:1:GitHubId", MemberId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.UseSetting("Auth:Users:1:Role", "Member");
         builder.UseSetting("Uploads:MaxFileSizeBytes", "200000");
+        builder.UseSetting("Ops:Enabled", "true");
+        builder.UseSetting("Ops:CanaryToken", CanaryToken);
 
         builder.ConfigureTestServices(services =>
         {

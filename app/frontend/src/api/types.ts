@@ -229,6 +229,163 @@ export interface ArchiveHealth {
   problemPhotos: ArchiveProblem[]
 }
 
+// --- Operations agent (docs/adr/0016-operations-agent.md) ---
+
+export type OpsReviewStatus = 'Running' | 'Completed' | 'Failed'
+export type OpsStage = 'Starting' | 'CollectingTelemetry' | 'Analyzing' | 'Reporting' | 'Done'
+export type OpsVerdict = 'Healthy' | 'Degraded' | 'Unhealthy'
+export type OpsSeverity = 'Info' | 'Warning' | 'Critical'
+export type OpsAgent = 'Gemini' | 'Claude'
+export type OpsSecondOpinionState = 'None' | 'Running' | 'Completed' | 'Failed'
+export type OpsAgreement = 'Agree' | 'Disagree' | 'Uncertain'
+export type OpsEventKind = 'Stage' | 'Tool' | 'Model' | 'Note' | 'Problem'
+export type OpsEvidenceStatus = 'Ok' | 'Unavailable' | 'Rejected'
+export type OpsSignalLevel = 'Ok' | 'Warning' | 'Critical' | 'Unknown'
+export type FaultScenario =
+  'CanaryErrors' | 'CanarySlow' | 'CanaryExceptions' | 'CanaryWorkflowFailures'
+
+/** A health tile, computed by the workers with fixed thresholds (never by a model). */
+export interface OpsSignal {
+  key: string
+  order: number
+  label: string
+  value: string
+  level: OpsSignalLevel
+  detail: string | null
+}
+
+/** An operations review in a list. */
+export interface OpsReviewSummary {
+  id: string
+  requestedBy: string
+  status: OpsReviewStatus
+  stage: OpsStage
+  startedAt: string
+  completedAt: string | null
+  verdict: OpsVerdict | null
+  /** Gemini's summary, or why the review failed. */
+  summary: string | null
+  findings: number
+  highest: OpsSeverity | null
+  /** The fault drill running when the review started (the agent was not told). */
+  drill: FaultScenario | null
+  drillDetected: boolean | null
+  secondOpinion: OpsSecondOpinionState
+  secondOpinionVerdict: OpsVerdict | null
+  secondOpinionDrillDetected: boolean | null
+  costUsd: number
+}
+
+/** A finding, validated and redacted by the workers; shown as plain text. */
+export interface OpsFinding {
+  agent: OpsAgent
+  ordinal: number
+  severity: OpsSeverity
+  title: string
+  component: string
+  hypothesis: string
+  /** Ordinals of the evidence it cites. */
+  evidence: number[]
+  nextActions: string[]
+  /** Claude's view of one of Gemini's findings. */
+  agreement: OpsAgreement | null
+  agreementComment: string | null
+}
+
+export interface OpsEvidence {
+  ordinal: number
+  /** E1, E2, ... as the models cite it. */
+  label: string
+  source: string
+  title: string
+  status: OpsEvidenceStatus
+  /** The Azure portal or Temporal Cloud only (built by the workers, checked by the API). */
+  link: string | null
+}
+
+export interface OpsEvidenceDetail extends OpsEvidence {
+  /** The redacted result, as the models saw it. */
+  detail: string
+  collectedAt: string
+}
+
+export interface OpsEvent {
+  id: number
+  at: string
+  kind: OpsEventKind
+  message: string
+}
+
+export interface OpsReviewDetail {
+  review: OpsReviewSummary
+  model: string
+  toolRounds: number
+  inputTokens: number
+  outputTokens: number
+  geminiCostUsd: number
+  droppedFindings: number
+  secondOpinionModel: string | null
+  secondOpinionSummary: string | null
+  secondOpinionRequestedBy: string | null
+  secondOpinionInputTokens: number
+  secondOpinionOutputTokens: number
+  secondOpinionCostUsd: number
+  signals: OpsSignal[]
+  findings: OpsFinding[]
+  evidence: OpsEvidence[]
+  events: OpsEvent[]
+}
+
+export interface OpsDrill {
+  id: string
+  scenario: FaultScenario
+  title: string
+  startedBy: string
+  startedAt: string
+  endsAt: string
+  stoppedAt: string | null
+  stoppedBy: string | null
+  active: boolean
+}
+
+export interface OpsScenario {
+  scenario: FaultScenario
+  title: string
+  description: string
+}
+
+export interface OpsDrills {
+  scenarios: OpsScenario[]
+  active: OpsDrill | null
+  recent: OpsDrill[]
+  minMinutes: number
+  maxMinutes: number
+  defaultMinutes: number
+}
+
+/** How well the agent finds injected faults. */
+export interface OpsScoreboard {
+  reviews: number
+  detectedByGemini: number
+  secondOpinions: number
+  detectedByClaude: number
+  /** Reviews with no drill running, and how many of them reported a warning or worse. */
+  quietReviews: number
+  quietWarnings: number
+}
+
+export interface OpsOverview {
+  /** Whether the operations agent is set up (docs/operations.md). */
+  enabled: boolean
+  latest: OpsReviewSummary | null
+  signals: OpsSignal[]
+  signalsAt: string | null
+  activeDrill: OpsDrill | null
+  scoreboard: OpsScoreboard
+  reviewsLast24Hours: number
+  maxReviewsPerDay: number
+}
+
 /** RFC 9457 problem details returned by the API for errors. */
 export interface ProblemDetails {
   /** Machine-readable kind of problem (for example the CSRF rejection, see `CSRF_PROBLEM_TYPE`). */

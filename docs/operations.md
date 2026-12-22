@@ -322,6 +322,103 @@ To change the policy, edit `registry_cleanup_older_than_days` / `registry_cleanu
 and apply it. To preview a change, set `registry_cleanup_dry_run = true` first: runs then only log what they
 would delete. `registry_cleanup_enabled = false` removes the task.
 
+## Operations agent (Operations page, admins)
+
+The Operations page runs AI reviews of the site's operational health ([ADR 0016](adr/0016-operations-agent.md)).
+**Run review** starts one:
+
+- The workers take a snapshot of fixed, read-only queries: requests, exceptions, failed dependency calls, platform
+  events, revisions and restarts, database metrics, Resource Health, the activity log, failed Temporal workflows,
+  and the app's own jobs.
+- Gemini reads the snapshot. It may query more with read-only tools.
+- Gemini then reports findings, each citing the evidence it rests on.
+- When Gemini reports a warning or worse, Claude gives a second opinion: it agrees, disagrees or is unsure about each
+  finding, and may add findings of its own. **Ask Claude for a second opinion** does the same for any completed
+  review.
+
+The **health tiles** come from the snapshot with fixed thresholds, not from a model. Hover a tile for its thresholds.
+Every finding's evidence (`E1`, `E2`, ...) opens to the redacted text the models saw, with a link to Log Analytics or
+the Azure portal. **Timeline, evidence and cost** shows what the workers did, and each model's tokens and estimated
+cost.
+
+- **Limits** (enforced by the workers):
+  - 10 reviews and 10 second opinions in any 24 hours (`ops_max_reviews_per_day`);
+  - 8 tool rounds and 300,000 input tokens per review;
+  - 2 tool rounds and 150,000 input tokens per second opinion.
+- **Cost:** a review usually costs well under $0.50, and at most about $1.50.
+- **Data:** before anything is stored or sent to Google or Anthropic, the workers replace email and IP addresses,
+  tokens, keys and photo file names with placeholders. Nothing is sent outside a review.
+
+### One-time setup
+
+The agent is off until all of this is done. With `ops_enabled` on and a step missing, the worker refuses to start,
+and photo processing stops with it.
+
+1. **Keys.** Create an API key in a **billing-enabled** Google AI Studio project; Gemini 4 Neon needs the paid tier,
+   which also keeps prompts out of Google's training. Create an Anthropic API key in the Claude Console. Then store
+   both in the worker vault (as in [Re-entering secrets](#re-entering-secrets), with the vaults opened to your IP):
+
+   ```bash
+   scripts/bootstrap-keyvault.sh --web-vault <web> --worker-vault <worker> --ops
+   ```
+
+   This stores `Ops--Gemini--ApiKey` and `Ops--Claude--ApiKey` in the worker vault, and generates a random shared
+   `Ops--CanaryToken` synced to both vaults (the worker sends it in `X-Canary-Token` when probing `/api/ops/canary`).
+   The model keys are separate from the photo describer's key, so the agent has its own quota and can be revoked on its
+   own.
+2. **Read access to Azure.** In `infra/bootstrap/terraform.tfvars`, set `ops_reader = true`, then apply
+   the bootstrap yourself (`terraform -chdir=infra/bootstrap apply`; CI can grant only its fixed list of roles).
+   - This creates the custom role `photo-prod-ops-reader`: read everything, plus Log Analytics queries, but no
+     workspace keys and no support tickets.
+   - It assigns that role to the worker identity on the app resource group (`rg-photo-prod`) only.
+   - Role assignments can take a few minutes to apply.
+3. **Turn it on.** Set `ops_enabled = true` in the production variables (`TF_VARS_PROD`, and your local
+   `terraform.tfvars`), and deploy. This sets `Ops__*` on both apps: the worker gets the resources it may read and
+   the canary URL; the web tier gets the switch and the daily limit for display.
+4. **Check.** Open **Operations** (in the Admin menu on a phone) and run a review. The health tiles show every source
+   it could read. A tile shown as `?` names what failed, for example `Azure answered 403 Forbidden` while the role
+   assignment has not applied yet.
+
+To turn the agent off, set `ops_enabled = false` and deploy. The page then says it is not set up, and reviews,
+evidence and drills already recorded are kept.
+
+### Fault drills
+
+A drill makes the **canary** misbehave, to test whether the agent finds the problem. The canary is
+`GET /api/ops/canary`, which the workers call every minute with the shared `X-Canary-Token` header (requests without
+the token get 404). Nothing the family uses is touched.
+
+| Drill | What happens |
+|---|---|
+| Canary errors | The canary answers 503, and the web tier logs an error |
+| Slow canary | The canary answers after 4 to 8 seconds |
+| Canary exceptions | The canary throws an unhandled exception (500, recorded in Application Insights) |
+| Failing canary workflow | A canary workflow starts every minute and fails |
+
+How to run one:
+
+1. Choose a drill and a length (5 to 60 minutes; it ends by itself), then **Start drill**.
+2. Wait about **five minutes**: that is how long telemetry takes to reach Log Analytics.
+3. Run a review.
+
+The agent is not told about the drill. The review records which drill was running. It counts as found if a warning or
+critical finding mentions the canary, and Claude's second opinion is scored the same way. **Score** sums this up
+across drills, and also counts how often reviews without a drill reported a problem (real ones, or false alarms).
+**Stop drill** ends a drill early. Drills appear in the audit trail (`ops.drill.start`, `ops.drill.stop`), and so
+does every review start.
+
+### When a review goes wrong
+
+- **"The review has not started after a minute."** No worker polls `photo-ops`: `ops_enabled` is off on the worker,
+  or the worker is down. Temporal starts the review once a worker polls the queue; until then nothing is recorded.
+- **Evidence marked unavailable.** A source failed through every retry, or was refused (403 while the role assignment
+  applies, or a log table that does not exist yet). The review goes on without it, and the models are told.
+- **"The review failed: Gemini refused the request (…)."** A bad or expired key (401/403), or a model id the key's
+  project cannot use. Check `Ops--Gemini--ApiKey`. For Claude, check `Ops--Claude--ApiKey`; a failed second opinion
+  can be asked for again.
+- **"Not started: the daily limit ... was reached."** Wait, or raise `ops_max_reviews_per_day`.
+- **Findings left out.** A finding that cited no evidence of the review was dropped; the review says how many.
+
 ## Monitoring and alerting
 
 - **Application Insights** (`appi-photo-prod`): requests, failures, dependencies, traces, and Temporal SDK

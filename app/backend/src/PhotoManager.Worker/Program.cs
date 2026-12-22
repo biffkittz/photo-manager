@@ -22,7 +22,7 @@ builder.Services.AddPhotoDatabase(builder.Configuration, credential);
 builder.Services.AddPhotoCrypto();
 builder.Services.AddPhotoTemporalClient();
 builder.Services.AddPhotoWorker(builder.Configuration, builder.Environment);
-builder.Services.AddPhotoTelemetry(builder.Configuration, credential);
+builder.Services.AddPhotoTelemetry(builder.Configuration, credential, "photo-manager-worker");
 builder.Services.AddPhotoHealthChecks();
 
 var app = builder.Build();

@@ -146,6 +146,18 @@ variable "scope_state_access_to_prefix" {
   default     = true
 }
 
+variable "ops_reader" {
+  description = "Let the worker identity read the app resource group (resources, metrics, activity log, resource health and Log Analytics data) for the operations agent (docs/adr/0016-operations-agent.md). Off until the agent is set up."
+  type        = bool
+  default     = false
+}
+
+variable "ops_subscription_reader" {
+  description = "Deprecated alias for ops_reader (kept so existing terraform.tfvars files narrow smoothly); grants the same resource-group-scoped read role on the app resource group only."
+  type        = bool
+  default     = false
+}
+
 variable "tags" {
   description = "Extra tags for every resource."
   type        = map(string)

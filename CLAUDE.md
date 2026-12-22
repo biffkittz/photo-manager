@@ -37,7 +37,7 @@ PostgreSQL, Key Vault, Terraform. Site: `photo.biffkittz.com`.
   gitignored; never read or print it) or env `SixLaborsLicenseKey`; Docker: `--secret id=sixlabors_license_key,src=sixlabors.lic`.
 - Never use `pkill -f <pattern>` from the agent shell (it matches its own command line); kill by PID.
 
-## Status (2026-11-29)
+## Status (2026-12-01)
 v1 plus the fixes of the 2026-11-19 and 2026-11-20 reviews is deployed at photo.biffkittz.com (2026-11-20).
 Committed since: family members invited from the People page who sign in with Google (docs/adr/0012; members
 table with negative user ids; admins stay GitHub-only in Terraform; Google OAuth client setup in
@@ -50,14 +50,27 @@ check (750ddcd; docs/adr/0015; tables `archive_checks` and `archive_check_reads`
 checks never overlap), workflow `KeepArchiveFile`; every original read back and verified every 90 days, problems on
 the Actions page and in an admin banner; reads capped per day by the worker's read activity from an append-only
 ledger; v2 files verified against their sealed photo id and hash; replaced legacy files reported until restored or
-kept by an admin). Not committed yet: a security fix to the deployed download limit (it was counted from
-`prepared_downloads`, which the web tier can forge; now from the worker-only ledger `download_reservations`, migration
-`AddDownloadReservations`, which carries over the last 24 hours), and legacy archive files named as images must
-decrypt to something that starts like a photo or video (a wrong password passes the legacy padding check about once
-in 256 files; that made an integration test fail in CI), and the worker host stopping all four Temporal workers at
-once within `Worker:ShutdownTimeout` (45 s) instead of one after another within .NET's default 30 s.
-Tests: backend 297 (Core 124, Worker 71, Api 80 running as the least-privileged web database role, Integration 22),
-frontend lint/format/types + 72 unit + 36 E2E (5 on a phone-sized touch screen). Terraform state uses the owner's existing account
+kept by an admin), the download limit counted from the worker-only ledger `download_reservations` (7ca6b23,
+migration `AddDownloadReservations`), legacy archive files named as images that must decrypt to something that
+starts like a photo or video, and the worker host stopping all Temporal workers at once within
+`Worker:ShutdownTimeout` (45 s) (a987cfb).
+Not committed yet: the **operations agent** (docs/adr/0016): an admin-only Operations page (`/operations`; on phones
+the admin pages sit behind an "Admin" menu) where an admin runs AI reviews of the site's health. Workflow `OpsReview`
+on the worker's `photo-ops` queue (singleton `ops-review`): a fixed read-only snapshot (Application Insights,
+Container Apps logs, Resource Manager, Temporal, the app database) becomes evidence and health tiles; Gemini
+(`gemini-4-neon`, Google Gen AI SDK) analyzes it with 13 read-only tools; a structured report whose findings must
+cite evidence; Claude (`claude-opus-5-5`, Anthropic C# SDK) gives a second opinion on a warning or worse
+(`OpsSecondOpinion`, also from a button). Everything sent to a model is redacted (`OpsRedactor`). Fault drills
+(`ops_fault_drills`) make the canary `GET /api/ops/canary` (authenticated by shared `X-Canary-Token`) misbehave (or the
+`OpsCanary` workflow fail), and reviews are scored on finding them. Migration `AddOperations` (eight `ops_*` tables).
+Off unless `ops_enabled` (Terraform) / `Ops:Enabled`; needs Key Vault secrets `Ops--Gemini--ApiKey`,
+`Ops--Claude--ApiKey`, and `Ops--CanaryToken` (`scripts/bootstrap-keyvault.sh --ops`) and the custom
+resource-group-scoped role from `infra/bootstrap` (`ops_reader`). The owner chose to run it in the existing worker
+container (separate app recommended).
+Development uses stand-ins (`Ops:UseFake`). Telemetry now carries service names `photo-manager-web` and
+`photo-manager-worker`.
+Tests: backend 430 (Core 176, Worker 139, Api 89 running as the least-privileged web database role, Integration 26),
+frontend lint/format/types + 84 unit + 42 E2E (6 on a phone-sized touch screen). Terraform state uses the owner's existing account
 (`rg-terraform-state`/`demonstration`/`terraform`; CI limited to `photo.terraform.tfstate` by custom roles + ABAC;
 docs/adr/0009). Images go to the owner's existing registry `crloginappdemo7fyguj` (`rg-loginapp-demo`, shared with
 the login app; repositories `photo-*`; the app identities and their *AcrPull* live in `infra/bootstrap`;

@@ -39,19 +39,22 @@ flowchart LR
   worker <-->|poll task queues| temporal
   worker -->|S3 API| wasabi[(Wasabi photo-bk<br/>encrypted originals)]
   worker -->|downscaled JPEG, no EXIF| gemini[Gemini API]
+  worker -->|ops reviews: redacted evidence| llm[Gemini + Claude APIs]
+  worker -->|read-only: logs, metrics, health| appi
   cloudflare[Cloudflare DNS] -. CNAME + asuid TXT .-> ingress
 ```
 
 | Component | Technology | Responsibility |
 |---|---|---|
 | Web (`ca-photo-web`) | ASP.NET Core 11, Kestrel :8080, Vue 3 SPA in `wwwroot` | GitHub and Google sign-in, invites, gallery/search/timeline and album API, streams renditions and prepared downloads (decrypting with the **web key**), stages uploads, starts workflows |
-| Worker (`ca-photo-worker`) | .NET 11, Temporal .NET SDK | All archive cryptography, Gemini calls, renditions, indexing, archive health checks, downloads. No public ingress |
+| Worker (`ca-photo-worker`) | .NET 11, Temporal .NET SDK | All archive cryptography, Gemini calls, renditions, indexing, archive health checks, downloads, and the operations agent when enabled. No public ingress |
 | Migrator (`caj-photo-migrate`) | .NET 11 console, Container Apps Job | Applies EF Core migrations and least-privilege PostgreSQL grants inside the VNet |
 | PostgreSQL | Azure Database for PostgreSQL flexible server | Photo metadata, albums, jobs, downloads, audit log. No photo bytes |
 | Blob storage | Azure Storage (private endpoint, Entra-only) | Web-key-encrypted staging uploads, renditions, prepared downloads; Data Protection key ring |
 | Archive | Wasabi `photo-bk` (us-east-2) | Encrypted originals: legacy `protect.ps1` files and v2 files written by the app |
 | Temporal Cloud | Namespace `photo.joqqs`, API-key auth | Durable orchestration of ingest, indexing, backfills, downloads |
 | Gemini | Developer API, `gemini-3.8-flash` | One-line descriptions + tags for photos |
+| Operations agent | Gemini `gemini-4-neon` (Google Gen AI SDK), Claude `claude-opus-5-5` (Anthropic C# SDK), on the worker's `photo-ops` queue | On-demand reviews of the site's operational health from read-only Azure, Temporal and database queries; fault drills on the canary ([ADR 0016](adr/0016-operations-agent.md)) |
 
 ## Security model in one paragraph
 
@@ -177,6 +180,25 @@ photo has a problem. The workers allow at most three nights' worth of reads in a
 limit. So neither concurrent activities nor forged workflow input can exceed it. The check never changes a photo's
 status, and the plaintext is only hashed, never stored.
 
+### Reviewing operations
+
+`OpsReview` ([ADR 0016](adr/0016-operations-agent.md)) runs on the worker's `photo-ops` queue when an admin clicks
+**Run review** on the Operations page (singleton ID `ops-review`). It works in four steps:
+
+1. It reserves the review under the daily limit, counted from the worker-only ledger `ops_review_runs`.
+2. It runs ten fixed, read-only snapshot queries in parallel: Application Insights, Container Apps logs, Resource
+   Manager, Temporal and the app database. They become evidence `E1` to `E10` and the page's health tiles.
+3. Gemini analyzes the snapshot. It may call read-only tools (each model call and each tool call is its own
+   activity) until it is done, or 8 tool rounds or the token budget are used.
+4. Gemini writes a structured report. Findings that cite no evidence of the review are dropped.
+
+On a warning or worse, Claude gives a second opinion (`OpsSecondOpinion`), which an admin can also ask for.
+
+Everything is redacted (emails, IPs, tokens, file names) before it is stored or sent to a model. Conversations stay
+in the database (`ops_transcripts`), and only ids cross Temporal. The workers call `GET /api/ops/canary` every
+minute. During a fault drill the canary misbehaves (or the `OpsCanary` workflow fails), and the review that runs
+then is scored on whether it found the fault.
+
 ## Temporal design
 
 | Best practice (docs.temporal.io/best-practices) | How it is applied |
@@ -187,12 +209,12 @@ status, and the plaintext is only hashed, never stored.
 | Always set StartToClose; bounded retries; non-retryable errors | `ActivityProfiles`: per-activity timeouts above downstream timeouts, exponential backoff, `NonRetryableErrorTypes` for permanent failures |
 | Heartbeat only long activities | Downloads (per photo), indexing pages and archive checks (every 16 MB read) |
 | Continue-as-new for long-running work | Re-index (every 20 pages), backfills and archive checks (every batch of 25) |
-| Separate task queues per workload | `photo-ingest`, `photo-interactive`, `photo-batch`, `photo-ai` (Gemini, server-side rate limit) |
+| Separate task queues per workload | `photo-ingest`, `photo-interactive`, `photo-batch`, `photo-ai` (Gemini, server-side rate limit), `photo-ops` (the operations agent, when enabled) |
 | Schedules for periodic work | Nightly re-index and archive check Schedules with jitter and overlap = skip |
 | Batch fan-out, avoid a child workflow per item | Backfill processes 25 ids per run with parallelism 5; the archive check 25 with parallelism 2 |
 | API keys per service, scoped to the namespace | Terraform creates namespace-scoped service accounts `photo-prod-web` / `photo-prod-worker` |
 | Instrument SDK metrics | Temporal runtime metrics exported via OpenTelemetry to Application Insights |
-| Graceful shutdown | The four workers drain at once (`HostOptions.ServicesStopConcurrently`), each for `Worker:GracefulShutdownTimeout` (25 s), within the host's `Worker:ShutdownTimeout` (45 s) < Container Apps termination grace 60 s |
+| Graceful shutdown | The four workers (five with the operations agent) drain at once (`HostOptions.ServicesStopConcurrently`), each for `Worker:GracefulShutdownTimeout` (25 s), within the host's `Worker:ShutdownTimeout` (45 s) < Container Apps termination grace 60 s |
 
 Worker Versioning is not used in v1: workflows are short-lived or continue-as-new frequently, and the single
 worker revision is replaced on deploy. Incompatible workflow changes must use `Workflow.Patched`

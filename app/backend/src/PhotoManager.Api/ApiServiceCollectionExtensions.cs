@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using PhotoManager.Api.Audit;
 using PhotoManager.Api.Auth;
 using PhotoManager.Api.Downloads;
+using PhotoManager.Api.Operations;
 using PhotoManager.Api.Security;
 using PhotoManager.Api.Uploads;
 using PhotoManager.Infrastructure.Configuration;
@@ -43,6 +44,14 @@ public static class ApiServiceCollectionExtensions
 
         services.AddPhotoAuthentication(configuration, environment);
         services.AddPhotoRateLimiting();
+
+        // The Operations page (docs/adr/0016-operations-agent.md) and the canary's cached view of the running drill.
+        services.AddOptions<OpsWebOptions>().BindConfiguration(OpsWebOptions.SectionName)
+            .Validate(o => o.MaxReviewsPerDay > 0, "Ops:MaxReviewsPerDay must be positive.")
+            .Validate(o => !o.Enabled || environment.IsDevelopment() || !string.IsNullOrWhiteSpace(o.CanaryToken),
+                "Ops:CanaryToken is required when Ops:Enabled is set outside Development (Key Vault secret Ops--CanaryToken).")
+            .ValidateOnStart();
+        services.AddSingleton<CanaryState>();
         services.AddProblemDetails();
         services.AddPhotoHealthChecks();
         services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));

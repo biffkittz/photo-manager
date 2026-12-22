@@ -9,6 +9,9 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Temporalio.Extensions.Hosting" />
+    <!-- The operations agent's model clients (docs/adr/0016); only the worker calls them, never the web tier. -->
+    <PackageReference Include="Anthropic" />
+    <PackageReference Include="Google.GenAI" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\PhotoManager.Core\PhotoManager.Core.csproj" />

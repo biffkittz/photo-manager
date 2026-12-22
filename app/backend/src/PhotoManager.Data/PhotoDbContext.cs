@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PhotoManager.Core.Crypto;
 using PhotoManager.Core.Domain;
+using PhotoManager.Core.Operations;
 using PhotoManager.Data.Entities;
 
 namespace PhotoManager.Data;
@@ -43,6 +44,30 @@ public sealed class PhotoDbContext(DbContextOptions<PhotoDbContext> options, Tim
     /// <summary>Gets the photos set aside from the daily download limit, one row per preparation attempt.</summary>
     public DbSet<DownloadReservation> DownloadReservations => Set<DownloadReservation>();
 
+    /// <summary>Gets the operations reviews (docs/adr/0016-operations-agent.md).</summary>
+    public DbSet<OpsReview> OpsReviews => Set<OpsReview>();
+
+    /// <summary>Gets the evidence collected by operations reviews.</summary>
+    public DbSet<OpsEvidence> OpsEvidence => Set<OpsEvidence>();
+
+    /// <summary>Gets the tool calls the models asked for during operations reviews (workers only).</summary>
+    public DbSet<OpsToolCall> OpsToolCalls => Set<OpsToolCall>();
+
+    /// <summary>Gets the findings of operations reviews.</summary>
+    public DbSet<OpsFinding> OpsFindings => Set<OpsFinding>();
+
+    /// <summary>Gets the timelines of operations reviews.</summary>
+    public DbSet<OpsReviewEvent> OpsReviewEvents => Set<OpsReviewEvent>();
+
+    /// <summary>Gets the models' conversations during operations reviews (workers only).</summary>
+    public DbSet<OpsTranscript> OpsTranscripts => Set<OpsTranscript>();
+
+    /// <summary>Gets the ledger the operations agent's daily limits are counted from (workers only, append-only).</summary>
+    public DbSet<OpsReviewRun> OpsReviewRuns => Set<OpsReviewRun>();
+
+    /// <summary>Gets the fault drills started from the Operations page.</summary>
+    public DbSet<OpsFaultDrill> OpsFaultDrills => Set<OpsFaultDrill>();
+
     /// <inheritdoc />
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -72,6 +97,17 @@ public sealed class PhotoDbContext(DbContextOptions<PhotoDbContext> options, Tim
         configurationBuilder.Properties<DownloadStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<EncryptionFormat>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<ArchiveCheckResult>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<OpsReviewStatus>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<OpsStage>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<OpsVerdict>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<OpsSeverity>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<OpsAgent>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<OpsSecondOpinionState>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<OpsAgreement>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<OpsEventKind>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<OpsEvidenceStatus>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<OpsToolCallStatus>().HaveConversion<string>().HaveMaxLength(32);
+        configurationBuilder.Properties<FaultScenario>().HaveConversion<string>().HaveMaxLength(32);
     }
 
     /// <inheritdoc />

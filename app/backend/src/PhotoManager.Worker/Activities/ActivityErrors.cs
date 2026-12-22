@@ -3,6 +3,7 @@ using PhotoManager.Core.Crypto;
 using PhotoManager.Infrastructure.Gemini;
 using PhotoManager.Infrastructure.Imaging;
 using PhotoManager.Infrastructure.Storage;
+using PhotoManager.Worker.Operations;
 using Temporalio.Activities;
 using Temporalio.Exceptions;
 
@@ -34,9 +35,24 @@ internal static class ActivityErrors
     /// <summary>A v2 archive file that is not its photo's own (see <see cref="ArchiveFileMismatchException"/>).</summary>
     public const string ArchiveMismatch = "ArchiveMismatch";
 
+    /// <summary>An operations review was not in a state that allows the step.</summary>
+    public const string InvalidOpsState = "OpsInvalidState";
+
+    /// <summary>A model refused an operations agent request (bad request, authentication, a refusal); retrying will not help.</summary>
+    public const string ModelRejected = "OpsModelRejected";
+
+    /// <summary>A model was unavailable (rate limited, overloaded, timed out); retried.</summary>
+    public const string ModelUnavailable = "OpsModelUnavailable";
+
+    /// <summary>A model's report could not be used (not JSON, no verdict); retried, which asks the model again.</summary>
+    public const string ReportInvalid = "OpsReportInvalid";
+
+    /// <summary>A telemetry source was unavailable; retried, then recorded as unavailable evidence.</summary>
+    public const string SourceUnavailable = "OpsSourceUnavailable";
+
     /// <summary>Gets error types that must never be retried. Shared by every retry policy.</summary>
     public static IReadOnlyCollection<string> PermanentTypes { get; } =
-        [UnsupportedImage, DecryptionFailed, KeyUnavailable, NotFound, DescriptionRejected, InvalidState, TooLarge, LimitReached, ArchiveMismatch];
+        [UnsupportedImage, DecryptionFailed, KeyUnavailable, NotFound, DescriptionRejected, InvalidState, InvalidOpsState, TooLarge, LimitReached, ArchiveMismatch, ModelRejected];
 
     /// <summary>Creates a non-retryable failure.</summary>
     public static ApplicationFailureException Permanent(string errorType, string message, Exception? inner = null) =>
@@ -60,6 +76,10 @@ internal static class ActivityErrors
             // Rate limiting or overload at Gemini (429, 5xx): retried, honouring the server's Retry-After when it sends
             // one instead of the policy's backoff. GeminiPhotoDescriber has already logged Gemini's reason.
             GeminiTransientException transient => new ApplicationFailureException(exception.Message, inner: null, errorType: "GeminiTransient", nonRetryable: false, nextRetryDelay: transient.RetryAfter),
+
+            // The operations agent's models: our own messages only, never the provider's text.
+            OpsModelException { Transient: true } model => new ApplicationFailureException(model.Message, inner: null, errorType: ModelUnavailable, nonRetryable: false, nextRetryDelay: model.RetryAfter),
+            OpsModelException model => Permanent(ModelRejected, model.Message),
 
             // Already a Temporal failure, or the activity being cancelled: propagate unchanged.
             TemporalException or OperationCanceledException => exception,
@@ -111,12 +131,15 @@ internal static class ActivityErrors
         var applicationFailure = exception as ApplicationFailureException ?? exception.InnerException as ApplicationFailureException;
         return applicationFailure?.ErrorType switch
         {
-            UnsupportedImage or DescriptionRejected or TooLarge or LimitReached => applicationFailure.Message,
+            UnsupportedImage or DescriptionRejected or TooLarge or LimitReached or ModelRejected => applicationFailure.Message,
+            ModelUnavailable => "The model was unavailable through every retry. Try again later.",
+            ReportInvalid => "The model's report could not be read, even after asking again.",
             DecryptionFailed => "The file could not be decrypted; it may be corrupted.",
             KeyUnavailable => "The key required for this file is not configured.",
             NotFound => "The stored file could not be found.",
             ArchiveMismatch => ArchiveMismatchMessage,
             InvalidState => "The photo was not in a state that allows this operation.",
+            InvalidOpsState => "The review was not in a state that allows this step.",
             _ => "Processing failed after several attempts. Try again later.",
         };
     }

@@ -32,4 +32,13 @@ public static class WorkflowTypes
 
     /// <summary>Accepts the content the archive health check found in a replaced legacy original (an admin's decision).</summary>
     public const string KeepArchiveFile = "KeepArchiveFile";
+
+    /// <summary>An operations review: telemetry snapshot, Gemini's analysis and report, and Claude's second opinion when needed.</summary>
+    public const string OpsReview = "OpsReview";
+
+    /// <summary>Claude's second opinion on a completed operations review.</summary>
+    public const string OpsSecondOpinion = "OpsSecondOpinion";
+
+    /// <summary>The canary workflow, started every minute while the failing-workflow drill runs.</summary>
+    public const string OpsCanary = "OpsCanary";
 }

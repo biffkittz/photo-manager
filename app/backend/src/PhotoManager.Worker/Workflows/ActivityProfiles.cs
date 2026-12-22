@@ -97,6 +97,27 @@ internal static class ActivityProfiles
         RetryPolicy = Retry(TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(2), 10),
     };
 
+    /// <summary>
+    /// A snapshot query or tool call of the operations agent (Log Analytics, Resource Manager, Temporal, the database). The
+    /// activity records a source that still fails on its last attempt as unavailable, so the attempts match
+    /// <see cref="OpsActivities.SourceAttempts"/>.
+    /// </summary>
+    public static ActivityOptions OpsSource() => new()
+    {
+        StartToCloseTimeout = TimeSpan.FromMinutes(2),
+        RetryPolicy = Retry(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), OpsActivities.SourceAttempts),
+    };
+
+    /// <summary>
+    /// One model call of the operations agent. Above the models' HTTP timeouts (Gemini 150 s, Claude 200 s); rate limits
+    /// and outages back off (honouring Retry-After), a refusal or bad request is not retried.
+    /// </summary>
+    public static ActivityOptions OpsModel() => new()
+    {
+        StartToCloseTimeout = TimeSpan.FromMinutes(5),
+        RetryPolicy = Retry(TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(2), 4),
+    };
+
     // attempts = 0 means unlimited (Temporal semantics).
     private static RetryPolicy Retry(TimeSpan initial, TimeSpan maximum, int attempts) => new()
     {

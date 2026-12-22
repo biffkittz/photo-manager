@@ -15,7 +15,7 @@ npm audit                        # must stay at 0 vulnerabilities (overrides in 
 ## Structure
 
 `src/features/<feature>` (auth incl. the invite page, gallery incl. timeline, "On this day" and random photos,
-albums, uploads, jobs, people, errors) holds views and
+albums, uploads, jobs, operations, people, errors) holds views and
 feature components; `src/components` shared UI; `src/composables` reusable logic (`useX`); `src/stores` Pinia setup stores;
 `src/api` the typed fetch client and Vue Query hooks; `src/utils/zodSchema.ts` the VeeValidate/Zod adapter;
 `src/styles` Tailwind 4 theme tokens. Unit tests live in `__tests__` next to the code; E2E in `e2e/`.
@@ -61,6 +61,11 @@ feature components; `src/components` shared UI; `src/composables` reusable logic
   the tile behind the viewer is current without reloading the list; a new kind of photo list must be added there.
   A random pick (`useRandomPhotosQuery`) changes only when the person asks: its keys live outside `photoKeys.all`,
   so refreshing the library never replaces it.
+- Admin pages (Actions, Operations, People) are links in the header from `sm` up; on phones they sit behind one
+  "Admin" disclosure button (`AdminMenu.vue`): six links do not fit 360px. A new admin page goes into `adminLinks`.
+- The Operations page (`features/operations`, docs/adr/0016) renders everything a model wrote as plain text and shows
+  only links for which `isTrustedLink` is true (Azure portal, Temporal Cloud); a running review is followed by polling
+  (`useOperations.ts`), not a socket.
 - Admin-only data on every page (the archive health banner, `ArchiveHealthBanner.vue`) is fetched only when
   `isAdmin` (`enabled`), never for members; E2E answers `/api/jobs/archive-health` healthy by default (`fixtures.ts`).
 - `.npmrc` sets `ignore-scripts=true`: dependencies never run install scripts.
